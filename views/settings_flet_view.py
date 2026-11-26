@@ -47,7 +47,19 @@ from services.receipt_canvas_editor_state import (
 )
 from services.qr_generator_service import QrConfig, QrType, build_payload, calculate_qr_native_size
 from services.receipt_canvas_store import ReceiptCanvasStore
-from services.receipt_print_pipeline import print_test_receipt, render_receipt_preview_base64
+from services.receipt_layout_tools import (
+    CANVAS_ZOOM_FIT,
+    CANVAS_ZOOM_OPTIONS,
+    PAPER_ALIGN_OPTIONS,
+    paper_aligned_x,
+    parse_canvas_zoom,
+    zoomed_preview_width,
+)
+from services.receipt_print_pipeline import (
+    print_test_receipt,
+    render_layout_preview_base64,
+    render_receipt_preview_base64,
+)
 from services.receipt_settings_store import ReceiptSettingsStore
 from services.scan_success_sound_service import (
     coerce_scan_success_weight,
@@ -63,6 +75,7 @@ from services.ticket_debug_tools_service import TicketDebugToolsService
 from services.excel_service import ExcelService
 from services.windows_audio_service import WindowsAudioService
 from services.windows_printer_service import WindowsPrinterService
+from views.receipt_layout_import_dialog import build_layout_import_dialog, describe_import_layout
 
 
 ICONS = getattr(ft, "Icons", ft.icons)
@@ -728,6 +741,17 @@ def resolve_canvas_viewport_max_height(window_height: float | None) -> int:
     return max(
         CANVAS_VIEWPORT_MIN_HEIGHT,
         int(window_height) - CANVAS_VIEWPORT_VERTICAL_OVERHEAD,
+    )
+
+
+def _preview_dummy_order() -> Order:
+    """편집기 미리보기에 쓰는 가상 주문(테스트 미리보기·불러오기 미리보기 공용)."""
+    return Order(
+        order_number="TEST-ORDER-01",
+        name="테스트 사용자",
+        phone="010-2007-0831",
+        seat="A-466\nB-467",
+        goods=["티켓 상품 x2", "일반 상품 x1"],
     )
 
 
@@ -1419,14 +1443,15 @@ def _apply_loaded_layout_document(
     set_layout_path,
     set_selected_id,
     paper_width_dropdown,
-    save_layout,
+    begin_undo_unit,
     refresh_all,
 ) -> None:
+    """불러온 양식을 저장 전 초안으로 적용한다. 저장은 사용자가 '저장'을 누를 때만."""
+    begin_undo_unit()
     set_doc(doc)
     set_layout_path(default_layout_path)
     paper_width_dropdown.value = doc.meta.paper_width
     set_selected_id(None)
-    save_layout(default_layout_path, doc)
     refresh_all()
 
 
@@ -1614,9 +1639,11 @@ def _format_canvas_meta_text(
     real_canvas_width: int,
     margin_top: int,
     margin_bottom: int,
+    zoom_percent: int | None = None,
 ) -> str:
     return (
         f"편집 캔버스 ({preview_width}x{preview_height}) / 실제폭 {real_canvas_width}px"
+        + (f" / 보기 {zoom_percent}%" if zoom_percent is not None else "")
         + (f" / 여백 상:{margin_top} 하:{margin_bottom}" if margin_top or margin_bottom else "")
     )
 
@@ -1653,6 +1680,26 @@ def _build_property_panel_base_controls(
         ft.Row(controls=[x_field, y_field, w_field, h_field], spacing=8),
         ft.Divider(),
     ]
+
+
+def _build_property_panel_paper_align_row(on_align: Callable[[str], None]) -> ft.Row:
+    """선택 요소의 위치를 종이 왼쪽·가운데·오른쪽에 맞추는 버튼 줄."""
+    return ft.Row(
+        controls=[
+            ft.Text("빠른 정렬", size=12, color="#666666"),
+            *[
+                ft.OutlinedButton(
+                    label,
+                    tooltip=f"선택 요소를 {label}에 맞춥니다",
+                    on_click=lambda _e, where=key: on_align(where),
+                )
+                for key, label in PAPER_ALIGN_OPTIONS
+            ],
+        ],
+        spacing=6,
+        wrap=True,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+    )
 
 
 def _build_property_panel_text_controls(
@@ -2714,6 +2761,8 @@ def build_receipt_settings_panel(
             del redo_stack[0:len(redo_stack) - _HISTORY_LIMIT]
         prev_doc = undo_stack.pop()
         _set_doc(prev_doc)
+        # 불러오기 등으로 용지 폭이 바뀐 단계도 드롭다운을 문서와 맞춘다
+        paper_width_dropdown.value = prev_doc.meta.paper_width
         # 복원된 doc에 더 이상 존재하지 않는 요소가 선택되어 있을 수 있어 해제
         if _selected_id() and not any(el.id == _selected_id() for el in prev_doc.elements):
             _clear_canvas_selection(
@@ -2735,6 +2784,8 @@ def build_receipt_settings_panel(
             del undo_stack[0:len(undo_stack) - _HISTORY_LIMIT]
         next_doc = redo_stack.pop()
         _set_doc(next_doc)
+        # 불러오기 등으로 용지 폭이 바뀐 단계도 드롭다운을 문서와 맞춘다
+        paper_width_dropdown.value = next_doc.meta.paper_width
         if _selected_id() and not any(el.id == _selected_id() for el in next_doc.elements):
             _clear_canvas_selection(
                 set_selected_id=_set_selected_id,
@@ -2794,10 +2845,13 @@ def build_receipt_settings_panel(
         return max(1, int(_doc().meta.canvas_width_px))
 
     def _preview_canvas_width() -> int:
-        """미리보기 폭 = 실제 캔버스 px (1:1). 좁은 창에서는 가용 폭까지만 축소."""
-        return resolve_canvas_preview_width(
-            state.get("window_width"), _real_canvas_width()
-        )
+        """미리보기 폭 = 실제 캔버스 px (1:1). 좁은 창에서는 가용 폭까지만 축소.
+
+        보기 배율을 고르면 맞춤 폭을 넘지 않는 범위에서 그 배율로 줄인다.
+        """
+        real_width = _real_canvas_width()
+        fit_width = resolve_canvas_preview_width(state.get("window_width"), real_width)
+        return zoomed_preview_width(fit_width, real_width, state.get("canvas_zoom"))
 
     def _canvas_max_viewport_height() -> int:
         """창 높이에 맞춰 캔버스 스크롤 뷰포트 상한을 계산한다."""
@@ -2897,11 +2951,36 @@ def build_receipt_settings_panel(
         )
         canvas_meta_text = ft.Text(color="#666666", size=12)
 
+        def _on_canvas_zoom_change(e: ft.ControlEvent) -> None:
+            state["canvas_zoom"] = parse_canvas_zoom(getattr(e.control, "value", None))
+            # 창 크기 캐시는 배율 반영 폭을 담으므로 비워 다음 리사이즈에서 다시 그리게 한다
+            state["applied_canvas_size"] = None
+            _refresh_canvas()
+            page.update()
+
+        canvas_zoom_dropdown = ft.Dropdown(
+            label="보기 배율",
+            width=150,
+            dense=True,
+            value=CANVAS_ZOOM_FIT,
+            options=[ft.dropdown.Option(key, label) for key, label in CANVAS_ZOOM_OPTIONS],
+            on_change=_on_canvas_zoom_change,
+        )
+
         canvas_host.content = ft.Container(
             alignment=ALIGN_TOP_CENTER,
             padding=ft.padding.only(top=8),
             content=ft.Column(
-                controls=[canvas_meta_text, scrollable_canvas],
+                controls=[
+                    ft.Row(
+                        controls=[canvas_meta_text, canvas_zoom_dropdown],
+                        spacing=12,
+                        wrap=True,
+                        alignment=ft.MainAxisAlignment.CENTER,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    scrollable_canvas,
+                ],
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 spacing=6,
             ),
@@ -3142,6 +3221,26 @@ def build_receipt_settings_panel(
             upsert_element=_upsert_element,
             refresh_all=_refresh_all,
         )
+
+    def _apply_paper_align_to_selected(where: str) -> None:
+        """선택 요소 위치(x)를 종이 기준으로 맞춘다. 글자 정렬은 바꾸지 않는다."""
+        element = _require_selected_element(
+            selected_element=_find_selected_element(),
+            show_status=_show_status,
+            missing_message="정렬할 요소를 먼저 선택하세요.",
+        )
+        if not element:
+            return
+        label = dict(PAPER_ALIGN_OPTIONS)[where]
+        new_x = paper_aligned_x(where, element.w, _real_canvas_width())
+        if new_x == element.x:
+            _show_status(f"이미 {label}에 맞춰져 있습니다.")
+            return
+        _begin_undo_unit()
+        _upsert_element(replace(element, x=new_x))
+        _resolve_overlaps()
+        _refresh_all()
+        _show_status(f"선택 요소를 {label}에 맞췄습니다.")
 
     def _new_default_element(kind: str, *, asset_path: str = "") -> ReceiptCanvasElement:
         doc = _doc()
@@ -3685,6 +3784,10 @@ def build_receipt_settings_panel(
             y_field=y_field,
             w_field=w_field,
             h_field=h_field,
+        )
+        controls.insert(
+            len(controls) - 1,
+            _build_property_panel_paper_align_row(_apply_paper_align_to_selected),
         )
 
         if selected.type == "text":
@@ -4953,6 +5056,7 @@ def build_receipt_settings_panel(
             real_canvas_width=_doc().meta.canvas_width_px,
             margin_top=_margin_top_px(),
             margin_bottom=_margin_bottom_px(),
+            zoom_percent=round(scale * 100),
         )
 
     def _refresh_all(push_update: bool = True) -> None:
@@ -4969,12 +5073,12 @@ def build_receipt_settings_panel(
         리사이즈 이벤트는 연속 발생하므로 해상된 크기가 같으면 재구성을 생략하고,
         실제 재구성 여부를 반환해 호출자가 불필요한 page.update를 건너뛰게 한다.
         """
-        resolved = (
-            resolve_canvas_preview_width(window_width, _real_canvas_width()),
-            resolve_canvas_viewport_max_height(window_height),
-        )
         state["window_width"] = window_width
         state["window_height"] = window_height
+        resolved = (
+            _preview_canvas_width(),
+            resolve_canvas_viewport_max_height(window_height),
+        )
         if state.get("applied_canvas_size") == resolved:
             return False
         state["applied_canvas_size"] = resolved
@@ -5021,29 +5125,71 @@ def build_receipt_settings_panel(
             ),
         )
 
+    def _close_dialog() -> None:
+        if page.dialog is not None:
+            page.dialog.open = False
+        page.update()
+
     def _load_layout_from_file(path: str | None) -> None:
+        """양식 파일을 읽어 미리보기 대화상자를 띄운다. 적용 전에는 현재 양식을 바꾸지 않는다."""
         if not path:
             _show_status("불러오기 실패: 선택한 파일 경로를 읽을 수 없습니다.")
             return
+        if not Path(path).is_file():
+            _show_status(f"불러오기 실패: 파일을 찾을 수 없습니다: {Path(path).name}")
+            return
         try:
             doc = canvas_store.load_layout(path)
-            # 외부 템플릿은 기본 경로에 저장하여 asset 경로 불일치 방지
-            default_layout_path = _resolve_editor_default_layout_path(
-                _editor_layout_key()
+        except Exception as exc:
+            _show_status(f"불러오기 실패: {exc}")
+            return
+        preview_base64: str | None = None
+        preview_error = ""
+        try:
+            preview_base64 = render_layout_preview_base64(
+                _preview_dummy_order(), _build_settings_object(), doc,
             )
+        except Exception as exc:
+            logger.warning("양식 미리보기 렌더링 실패: %s", path, exc_info=True)
+            preview_error = str(exc)
+        file_name = Path(path).name
+        layout_key = _editor_layout_key()
+
+        def _cancel(_e: ft.ControlEvent) -> None:
+            _close_dialog()
+            _show_status(f"불러오기를 취소했습니다. 현재 양식은 그대로입니다: {file_name}")
+
+        def _apply(_e: ft.ControlEvent) -> None:
+            _close_dialog()
+            if _editor_layout_key() != layout_key:
+                _show_status("편집 중인 양식 탭이 바뀌어 불러오기를 적용하지 않았습니다.")
+                return
+            # 외부 템플릿은 기본 경로를 저장 위치로 써서 asset 경로 불일치를 막는다
             _apply_loaded_layout_document(
                 doc=doc,
-                default_layout_path=default_layout_path,
+                default_layout_path=_resolve_editor_default_layout_path(layout_key),
                 set_doc=_set_doc,
                 set_layout_path=_set_layout_path,
                 set_selected_id=_set_selected_id,
                 paper_width_dropdown=paper_width_dropdown,
-                save_layout=canvas_store.save_layout,
+                begin_undo_unit=_begin_undo_unit,
                 refresh_all=_refresh_all,
             )
-            _show_status(f"불러오기 완료: {Path(path).name}")
-        except Exception as exc:
-            _show_status(f"불러오기 실패: {exc}")
+            _show_status(
+                f"불러온 양식을 적용했습니다(저장 전): {file_name}. "
+                "저장을 눌러야 반영되며 캔버스에서 Ctrl+Z로 되돌릴 수 있습니다."
+            )
+
+        page.dialog = build_layout_import_dialog(
+            file_name=file_name,
+            summary=describe_import_layout(doc),
+            preview_base64=preview_base64,
+            preview_error=preview_error,
+            on_cancel=_cancel,
+            on_apply=_apply,
+        )
+        page.dialog.open = True
+        page.update()
 
     def on_load(_: ft.ControlEvent) -> None:
         load_picker.pick_files(
@@ -5073,15 +5219,8 @@ def build_receipt_settings_panel(
         try:
             from views.dashboard_flet_view import build_receipt_preview_dialog
 
-            dummy_order = Order(
-                order_number="TEST-ORDER-01",
-                name="테스트 사용자",
-                phone="010-2007-0831",
-                seat="A-466\nB-467",
-                goods=["티켓 상품 x2", "일반 상품 x1"],
-            )
             preview_base64 = render_receipt_preview_base64(
-                dummy_order,
+                _preview_dummy_order(),
                 saved,
                 template_path=_layout_path(),
             )[0][1]

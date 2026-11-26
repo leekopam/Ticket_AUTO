@@ -3031,7 +3031,7 @@ class AppSettingsModalContractTest(unittest.TestCase):
         self.assertEqual(fallback.meta.paper_width, "80")
         self.assertEqual(fallback.meta.canvas_width_px, paper_width_to_px("80"))
 
-    def test_apply_loaded_layout_document_updates_state_and_persists_default_path(self) -> None:
+    def test_apply_loaded_layout_document_applies_draft_with_undo_and_no_save(self) -> None:
         try:
             from models.receipt_canvas_model import ReceiptCanvasMeta, ReceiptCanvasDocument
             from views.settings_flet_view import _apply_loaded_layout_document
@@ -3052,7 +3052,7 @@ class AppSettingsModalContractTest(unittest.TestCase):
         set_doc_calls: list[ReceiptCanvasDocument] = []
         set_layout_calls: list[str] = []
         set_selected_calls: list[str | None] = []
-        save_calls: list[tuple[str, ReceiptCanvasDocument]] = []
+        undo_calls: list[str] = []
         refresh_calls: list[str] = []
         paper_width_dropdown = _PaperWidthField()
 
@@ -3063,7 +3063,7 @@ class AppSettingsModalContractTest(unittest.TestCase):
             set_layout_path=set_layout_calls.append,
             set_selected_id=set_selected_calls.append,
             paper_width_dropdown=paper_width_dropdown,
-            save_layout=lambda path, value: save_calls.append((path, value)),
+            begin_undo_unit=lambda: undo_calls.append("undo"),
             refresh_all=lambda: refresh_calls.append("all"),
         )
 
@@ -3071,7 +3071,8 @@ class AppSettingsModalContractTest(unittest.TestCase):
         self.assertEqual(set_layout_calls, ["Resources/templates/receipt_layout.json"])
         self.assertEqual(set_selected_calls, [None])
         self.assertEqual(paper_width_dropdown.value, "58")
-        self.assertEqual(save_calls, [("Resources/templates/receipt_layout.json", doc)])
+        # 불러오기는 저장 전 초안: 되돌리기 단위만 남기고 파일에는 쓰지 않는다
+        self.assertEqual(undo_calls, ["undo"])
         self.assertEqual(refresh_calls, ["all"])
 
     def test_receipt_editor_workspace_builder_preserves_tabs_and_hosts(self) -> None:

@@ -119,6 +119,26 @@ def pil_image_to_base64(image: Image.Image, fmt: str = "PNG") -> str:
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+def render_layout_preview_base64(
+    order: Order,
+    settings: ReceiptSettings,
+    layout: ReceiptCanvasDocument,
+) -> str:
+    """파일로 저장하지 않은 레이아웃을 주문으로 렌더링해 base64로 반환한다.
+
+    불러오기 전 미리보기용. 용지 폭은 레이아웃 자신의 값을 따른다.
+    """
+    image = render_canvas_layout(
+        layout,
+        context=build_receipt_context(order, settings),
+        paper_width=layout.meta.paper_width,
+        margin_top=settings.margin_top,
+        margin_bottom=settings.margin_bottom,
+        dpi=settings.printer_dpi,
+    )
+    return pil_image_to_base64(image)
+
+
 def render_receipt_preview_base64(
     order: Order,
     settings: ReceiptSettings,
