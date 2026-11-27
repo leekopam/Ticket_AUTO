@@ -46,7 +46,7 @@ def _bearer(header_value: str) -> str:
 
 
 CORS_HEADERS = {
-    "Access-Control-Allow-Methods": "GET, POST",
+    "Access-Control-Allow-Methods": "GET, POST, PUT",
     "Access-Control-Allow-Headers": "Authorization, Content-Type",
     "Access-Control-Max-Age": "600",
     "Vary": "Origin",

@@ -13,16 +13,18 @@ export class ApiError extends Error {
 export function createApi(connection, fetchImpl = fetch) {
   const baseUrl = `http://127.0.0.1:${connection.port}${API_PREFIX}`;
 
-  async function request(method, path, body) {
+  // raw: 파일 바이트를 그대로 보낼 때(음원 추가 등). 아니면 JSON으로 보낸다.
+  async function request(method, path, body, { raw = false } = {}) {
     let response;
+    const contentType = body === undefined ? null : raw ? 'application/octet-stream' : 'application/json';
     try {
       response = await fetchImpl(`${baseUrl}${path}`, {
         method,
         headers: {
           Authorization: `Bearer ${connection.token}`,
-          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(contentType ? { 'Content-Type': contentType } : {}),
         },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (error) {
@@ -39,6 +41,8 @@ export function createApi(connection, fetchImpl = fetch) {
   return {
     get: (path) => request('GET', path),
     post: (path, body) => request('POST', path, body ?? {}),
+    put: (path, body) => request('PUT', path, body ?? {}),
+    upload: (path, bytes) => request('POST', path, bytes, { raw: true }),
     eventsUrl: `ws://127.0.0.1:${connection.port}${API_PREFIX}/events`,
     token: connection.token,
   };

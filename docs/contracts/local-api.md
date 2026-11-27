@@ -21,6 +21,8 @@ CORS는 Origin이 `app://ticket`일 때만 `Access-Control-Allow-Origin: app://t
 
 ## 3. HTTP
 
+화면별 경로(`/local/v1/setup`, `/local/v1/orders`, `/local/v1/settings`)의 세부 계약은 각 계약 테스트(`tests/test_setup_api.py`, `tests/test_orders_api.py`, `tests/test_settings_api.py`)가 정본이다. 메서드는 GET·POST·PUT만 쓴다. 파일 업로드(음원)는 `?name=<파일명>`과 원본 바이트 본문(`application/octet-stream`)으로 보낸다.
+
 | 메서드·경로 | 응답 |
 |---|---|
 | `GET /local/v1/system/health` | `{"ok": true}` |
