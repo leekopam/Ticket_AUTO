@@ -108,7 +108,11 @@ export function mount(root, { api, store }) {
     cameraSelect.replaceChildren(...(s.cameras.length ? s.cameras : [{ index: s.camera_index, name: '카메라를 찾지 못함' }])
       .map((c) => el('option', { value: String(c.index), selected: c.index === s.camera_index }, c.name)));
     previewNote.textContent = s.cameras.find((c) => c.index === s.camera_index)?.name || '';
-    rosterSummary.textContent = s.roster.readable ? `현재 명단 · 주문 ${s.roster.total}건` : '명단을 읽지 못했어요';
+    rosterSummary.textContent = !s.roster.present ? '명단 파일을 선택하세요'
+      : s.roster.readable ? `현재 명단 · 주문 ${s.roster.total}건` : '명단 파일을 읽지 못했어요. 다른 프로그램에서 열려 있는지 확인하세요.';
+    startButton.disabled = !s.roster.present;
+    startButton.title = s.roster.present ? '' : '행사 명단 파일을 먼저 선택하세요';
+    if (!s.roster.present) chooseButton.className = 'btn primary';
     received.textContent = String(s.roster.received);
     pending.textContent = String(s.roster.pending);
     focusMode.value = s.focus.mode;

@@ -39,6 +39,9 @@ class OrdersApiTest(unittest.TestCase):
         self.runtime_state = "IDLE"
         settings = ReceiptSettings()
         settings.ticket_product_names = ["일반 입장권"]
+        roster_patch = mock.patch("backend.orders_api.ensure_managed_data_file", return_value=path)
+        roster_patch.start()
+        self.addCleanup(roster_patch.stop)
         router = create_orders_router(
             excel_provider=lambda: self.excel, settings_provider=lambda: settings,
             device_lookup=lambda _id: None, runtime_state=lambda: self.runtime_state, hub=self.hub,
@@ -73,6 +76,12 @@ class OrdersApiTest(unittest.TestCase):
         self.assertEqual([o["order_number"] for o in self.get(filter="pending")["orders"]], ["ORDER-002"])
         bad = self.client.get("/local/v1/orders", headers=HEADERS, params={"filter": "x"})
         self.assertEqual(bad.status_code, 422)
+
+    def test_new_install_without_roster_returns_empty_list(self) -> None:
+        missing = Path(self._tmp.name) / "missing.xlsx"
+        with mock.patch("backend.orders_api.ensure_managed_data_file", return_value=missing):
+            data = self.get()
+        self.assertEqual((data["total"], data["orders"]), (0, []))
 
     def test_reprint_does_not_change_receipt_record(self) -> None:
         with mock.patch("backend.orders_api.print_order_receipt", return_value=1) as printer:

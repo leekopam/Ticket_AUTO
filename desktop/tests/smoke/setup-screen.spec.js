@@ -1,13 +1,11 @@
 'use strict';
 // 연결 화면 스모크: 실제 백엔드와 연결해 상태·목록·확인 창을 확인한다.
 // 휴대폰 연결 서버는 LAN 포트를 열어 방화벽 창이 뜰 수 있으므로 시작하지 않는다.
-const { test, expect, _electron: electron } = require('@playwright/test');
-const path = require('node:path');
-
-const APP_DIR = path.join(__dirname, '..', '..');
+const { test, expect } = require('@playwright/test');
+const { launchApp } = require('./launch');
 
 test('연결 화면이 서버·품질·휴대폰 영역을 보여 주고 위험 작업은 확인을 거친다', async () => {
-  const app = await electron.launch({ args: [APP_DIR] });
+  const app = await launchApp();
   const page = await app.firstWindow();
   try {
     await expect(page.locator('[data-operation-state]')).toHaveText('중지됨', { timeout: 30000 });
