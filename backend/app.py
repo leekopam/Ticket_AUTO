@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import base64
 import logging
 import os
 import socket
@@ -15,6 +16,7 @@ import time
 
 import uvicorn
 
+from backend.camera_stream import FrameBroadcaster, encode_frame
 from backend.composition import create_phone_link_service, create_runtime_manager
 from backend.events import EventHub
 from backend.local_api import create_local_api_app
@@ -22,6 +24,7 @@ from backend.logging_setup import setup_file_logging
 from backend.orders_api import create_orders_router
 from backend.process_job import join_kill_on_close_job
 from backend.receipt_api import create_receipt_router
+from backend.scan_api import create_scan_router, order_result
 from backend.settings_api import create_settings_router
 from backend.setup_api import create_setup_router
 from project_paths import ensure_managed_data_file, resolve_project_path
@@ -32,6 +35,7 @@ from services.receipt_settings_store import ReceiptSettingsStore
 from services.scan_success_sound_service import ScanSuccessSoundService
 from services.ticket_debug_settings_store import TicketDebugSettingsStore
 from services.windows_audio_service import WindowsAudioService
+from services.windows_camera_service import WindowsCameraService
 from services.windows_printer_service import WindowsPrinterService
 
 logger = logging.getLogger(__name__)
@@ -109,6 +113,22 @@ def main() -> int:
     phone_link = create_phone_link_service(runtime_manager)
     current_excel = CurrentExcel()
     hub = EventHub()
+    frames = FrameBroadcaster()
+    last_result: dict[str, dict | None] = {"value": None}
+
+    def on_order(order) -> None:
+        # 스캔한 주문을 화면에 알린다. 처리 결과 문구는 runtime.state 메시지로 이어서 온다.
+        result = order_result(order, list(settings_store.load().ticket_product_names or []))
+        last_result["value"] = result
+        hub.publish("scan.result", result)
+
+    def on_frame(b64_jpeg: str) -> None:
+        if frames.has_viewers:  # 보는 화면이 없으면 디코딩하지 않는다
+            frames.publish(encode_frame(base64.b64decode(b64_jpeg)))
+
+    runtime_manager.set_order_listener(on_order)
+    runtime_manager.set_camera_frame_listener(on_frame)
+    runtime_manager.set_camera_status_listener(lambda message: hub.publish("camera.status", {"message": message or ""}))
     runtime_manager.subscribe(
         lambda state, message, timestamp: hub.publish(
             "runtime.state", {"state": state, "message": message, "timestamp": timestamp}
@@ -130,7 +150,16 @@ def main() -> int:
         hub=hub,
         snapshot_provider=lambda: {"runtime": {"state": runtime_manager.state}},
         request_shutdown=request_shutdown,
+        camera=frames,
         routers=(
+            create_scan_router(
+                runtime_manager=runtime_manager,
+                camera_service=WindowsCameraService(),
+                settings_store=settings_store,
+                excel_provider=current_excel,
+                last_result=lambda: last_result["value"],
+                publish=hub.publish,
+            ),
             create_orders_router(
                 excel_provider=current_excel,
                 settings_provider=settings_store.load,
