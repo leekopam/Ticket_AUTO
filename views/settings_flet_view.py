@@ -6413,21 +6413,6 @@ def build_app_settings_panel(
     def on_debug_offline_scan_change(_: ft.ControlEvent) -> None:
         _save_debug_settings("오프라인 스캔 테스트 모드 설정 저장 완료")
 
-    def _make_test_qr_base64(order_number: str) -> str:
-        import base64
-        import io
-
-        import qrcode  # type: ignore[import-untyped]
-
-        url = f"https://witchform.com/qrcode_link.php?test_order={order_number}"
-        qr = qrcode.QRCode(box_size=6, border=4)
-        qr.add_data(url)
-        qr.make(fit=True)
-        img = qr.make_image(fill_color="black", back_color="white")
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        return base64.b64encode(buf.getvalue()).decode()
-
     def on_generate_test_qr(_: ft.ControlEvent) -> None:
         order_num = (debug_qr_order_input.value or "").strip().upper()
         if not order_num:
@@ -6436,7 +6421,9 @@ def build_app_settings_panel(
             page.update()
             return
         try:
-            b64 = _make_test_qr_base64(order_num)
+            from services.qr_generator_service import make_test_order_qr_base64
+
+            b64, _payload = make_test_order_qr_base64(order_num)
             debug_qr_image.src_base64 = b64
             debug_qr_image.visible = True
             debug_qr_status_text.value = f"생성 완료: {order_num}"

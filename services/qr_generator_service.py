@@ -105,6 +105,18 @@ def image_to_base64(image: Image.Image) -> str:
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+TEST_ORDER_QR_URL = "https://witchform.com/qrcode_link.php?test_order={order}"
+
+
+def make_test_order_qr_base64(order_number: str) -> tuple[str, str]:
+    """오프라인 스캔 테스트용 주문 QR(PNG base64)과 담긴 주소를 만든다."""
+    payload = TEST_ORDER_QR_URL.format(order=order_number.strip().upper())
+    qr = qrcode.QRCode(box_size=6, border=4)
+    qr.add_data(payload)
+    qr.make(fit=True)
+    return image_to_base64(qr.make_image(fill_color="black", back_color="white")), payload
+
+
 def save_qr_image(image: Image.Image, path: str) -> None:
     """QR 이미지를 PNG 파일로 저장한다."""
     image.save(path, format="PNG")
