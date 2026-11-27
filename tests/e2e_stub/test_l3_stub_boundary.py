@@ -66,8 +66,10 @@ def pw_page():
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
+        # 빌드가 headless shell을 지우므로 일반 Chromium의 새 headless 모드를 쓴다.
         browser = p.chromium.launch(
-            headless=os.environ.get("E2E_HEADED") != "1"
+            headless=os.environ.get("E2E_HEADED") != "1",
+            channel="chromium",
         )
         page = browser.new_page()
         yield page
