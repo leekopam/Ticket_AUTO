@@ -64,7 +64,7 @@
 | POST | `/v1/disconnect` | 명시적 연결 해제 통지 → PC presence를 즉시 끊김으로. 멱등·토큰 유효 유지 |
 | GET | `/v1/devices` | 호출 기기 자신의 연결 상태·신호 — 모바일 상태 표시용 (타 기기는 미노출, 전체 현황은 PC 네트워크 관리 탭) |
 | GET | `/v1/orders/{order_id}` | 주문 상세 + 현재 상태 |
-| GET | `/v1/orders?since={data_version}` | 변경분 조회(ETag 대응). 전체 재조회는 since 생략 |
+| GET | `/v1/orders?since={data_version}` | 변경분 조회(ETag 대응). 전체 재조회는 since 생략. 각 주문에 `general_goods`(PC 입장권 분류를 뺀 상품, 2026-11-28 추가·하위 호환)가 함께 온다 |
 | GET | `/v1/orders/search?q=` | 이름/주문번호 검색 — **200건 제한 없는 전체 조회 경로** (기존 `search_orders`와 분리) |
 | GET | `/v1/work-log?since=&limit=` | 티켓 업무 목록 — 수령완료/확인필요 주문을 최신순으로. `limit` 1~500(기본 200), `since=data_version`이면 `changed:false`만 반환 |
 | POST | `/v1/scan` | `{ request_id, qr_url }` → PC 티켓 확인 런타임에서 QR 해석·윗치폼 수령·XLSX 기록을 비동기로 실행 |

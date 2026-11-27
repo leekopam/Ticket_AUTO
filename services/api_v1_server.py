@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
 from typing_extensions import Annotated
 
+from models.order_goods import split_order_goods
 from services.device_presence import (
     connection_quality,
     display_names,
@@ -303,6 +304,7 @@ def create_api_v1_app(
     *,
     auth_status_provider: Callable[[], bool] | None = None,
     scan_handler: Callable[[str], dict[str, str]] | None = None,
+    ticket_names_provider: Callable[[], list[str]] | None = None,
 ) -> FastAPI:
     tracker = DatasetTracker(excel)
 
@@ -477,6 +479,11 @@ def create_api_v1_app(
             "received": order.is_received,
         }
 
+    def _order_list_payload(order, ticket_names: list[str]) -> dict[str, Any]:
+        # v1 추가 필드(하위 호환): 입장권으로 분류된 상품을 뺀 목록 — 휴대폰 상품 수량 화면용
+        general_goods, _ticket_goods = split_order_goods(order.goods, ticket_names)
+        return {**_order_payload(order), "general_goods": general_goods}
+
     @app.get("/v1/orders/search")
     def search_orders(q: str = "", device: str = Depends(require_device)):
         q = (q or "").strip()[:64]
@@ -502,12 +509,13 @@ def create_api_v1_app(
                 "data_version": data_version,
             }
         orders = excel.search_orders_all("")
+        ticket_names = ticket_names_provider() if ticket_names_provider else []
         return {
             "state": "ok",
             "changed": True,
             "dataset_generation": dataset_generation,
             "data_version": data_version,
-            "orders": [_order_payload(o) for o in orders],
+            "orders": [_order_list_payload(o, ticket_names) for o in orders],
         }
 
     # ------------------------------ work log ------------------------------
@@ -835,6 +843,7 @@ def create_server(
     auth_status_provider: Callable[[], bool] | None = None,
     scan_handler: Callable[[str], dict[str, str]] | None = None,
     cert_dir: str | None = None,
+    ticket_names_provider: Callable[[], list[str]] | None = None,
 ) -> tuple[LanApiServer, PairingService, str]:
     """서버+페어링 서비스+인증서 지문을 준비한다 (Flet 앱/단독 실행 공용)."""
     from services.cert_service import ensure_server_cert
@@ -842,7 +851,10 @@ def create_server(
     excel = excel or ExcelService()
     pairing = pairing or PairingService()
     cert = ensure_server_cert(cert_dir=cert_dir)
-    app = create_api_v1_app(excel, pairing, auth_status_provider=auth_status_provider, scan_handler=scan_handler)
+    app = create_api_v1_app(
+        excel, pairing, auth_status_provider=auth_status_provider, scan_handler=scan_handler,
+        ticket_names_provider=ticket_names_provider,
+    )
     server = LanApiServer(app, host, port, cert.cert_path, cert.key_path)
     return server, pairing, cert.sha256_fingerprint
 
