@@ -27,7 +27,8 @@ let restartCount = 0;
 let quitting = false;
 
 function logPath() {
-  const dir = app.isPackaged ? path.join(process.resourcesPath, '..', '.runtime') : path.join(PROJECT_ROOT, '.runtime');
+  // 백엔드 로그(.runtime/app.log)와 같은 폴더에 남긴다.
+  const dir = app.isPackaged ? path.join(process.resourcesPath, 'backend', '.runtime') : path.join(PROJECT_ROOT, '.runtime');
   fs.mkdirSync(dir, { recursive: true });
   return path.join(dir, 'desktop.log');
 }

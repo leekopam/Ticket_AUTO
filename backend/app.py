@@ -19,6 +19,7 @@ from backend.composition import create_runtime_manager
 from backend.events import EventHub
 from backend.local_api import create_local_api_app
 from backend.logging_setup import setup_file_logging
+from backend.process_job import join_kill_on_close_job
 from project_paths import resolve_project_path
 from services.receipt_settings_store import ReceiptSettingsStore
 
@@ -64,6 +65,8 @@ def _use_utf8_stdio() -> None:
 def main() -> int:
     _use_utf8_stdio()
     setup_file_logging()
+    # 이후 띄우는 Chromium 등 자식은 백엔드가 어떻게 끝나든 함께 끝난다(핸들은 끝까지 유지).
+    job_joined = join_kill_on_close_job()
     token = os.environ.get(TOKEN_ENV, "")
     if not token:
         print(f"{TOKEN_ENV} 환경변수가 필요합니다.", file=sys.stderr)
@@ -112,7 +115,7 @@ def main() -> int:
         server.run(sockets=[sock])
     finally:
         runtime_manager.stop()
-        logger.info("백엔드 종료 완료")
+        logger.info("백엔드 종료 완료 job=%s", "on" if job_joined else "off")
     return 0
 
 

@@ -83,9 +83,11 @@ def playwright_browser():
     with sync_playwright() as p:
         # E2E_HEADED=1이면 브라우저를 화면에 띄우고 slow_mo로 동작을 보기 좋게 늦춘다.
         headed = os.environ.get("E2E_HEADED") == "1"
+        # 빌드가 headless shell을 지우므로 일반 Chromium의 새 headless 모드를 쓴다.
         browser = p.chromium.launch(
             headless=not headed,
             slow_mo=400 if headed else 0,
+            channel="chromium",
         )
         yield browser
         try:
