@@ -2761,9 +2761,9 @@ class DashboardFletView:
         search_refresh_stop = threading.Event()
 
         # 티켓 업무 탭 — 수령 처리된 주문 내역 (좌 목록 + 우 상세)
+        from viewmodels.order_rules import build_ops_index
         from views.work_log_flet_view import (
             apply_work_log_view_state,
-            build_ops_index,
             build_work_log_panel,
             build_work_log_view_state,
         )
