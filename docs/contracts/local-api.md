@@ -40,3 +40,7 @@ CORS 헤더는 보내지 않는다. 오류 본문은 `{"error": {"code": "...", 
 | `system.ready`, `system.resync` | `{}` |
 
 화면 단계에서 `scan.result`, `camera.status`, `orders.changed`, `devices.changed`, `settings.changed`를 추가할 때 이 표와 테스트를 함께 고친다.
+
+## 5. 카메라 미리보기 WebSocket `/local/v1/camera`
+
+인증은 4절 1~2와 같다(인증 성공 메시지는 없음). 이후 바이너리 메시지만 받는다: 앞 8바이트 촬영 시각(유닉스 ms, little-endian float64) + JPEG. 화면이 그리기 전에 새 프레임이 오면 이전 프레임은 버린다.

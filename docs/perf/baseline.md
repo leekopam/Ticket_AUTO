@@ -13,3 +13,4 @@
 | 2026-11-28 | 0-9 조회 캐시 | 주문번호 조회(재조회) | 0.05 ms | 같은 파일 |
 | 2026-11-28 | 0-6 첫 Electron 설치본 | 설치본 크기 | 1,070 MB | `desktop/dist/win-unpacked`: 백엔드 711MB(Playwright 501MB, OpenCV 99MB), Electron·화면 약 359MB(app.asar 2.4MB). Flet 설치본 1.2GB 대비 목표(1.2GB 이하) 충족 |
 | 2026-11-28 | 0-6 첫 Electron 설치본 | 앱 시작~화면에 운영 상태 표시 | 1.19~1.23 s(3회) | `npx playwright test packaged`, 백엔드 준비·건강 확인 포함. 카메라·위치폼 시작은 포함 안 함. Flet 앱 기준값은 0-8에서 측정 |
+| 2026-11-28 | 0-5 카메라 WebSocket | 미리보기 지연(백엔드 전송→Chromium 캔버스 표시) | 중앙값 11.2~11.4 ms, 95% 12.8~13.4 ms(3회) | `scripts/perf/measure_preview_latency.py`, 1280×720 합성 잡음 프레임 JPEG 203KB, 30fps×300프레임 전부 표시. 실제 카메라 촬영 지연은 미포함·미검증 |
