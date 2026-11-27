@@ -45,7 +45,10 @@ class ReceiptCanvasStore:
         if not target.exists():
             return create_default_document()
 
-        payload = json.loads(target.read_text(encoding="utf-8"))
+        return self.from_portable_dict(json.loads(target.read_text(encoding="utf-8")))
+
+    def from_portable_dict(self, payload: object) -> ReceiptCanvasDocument:
+        """양식(dict)을 문서로 읽고 내장 이미지를 런타임 애셋으로 복원한다. 형식 오류는 ValueError."""
         if not isinstance(payload, dict):
             raise ValueError("레이아웃 JSON의 최상위 노드는 객체(Object)여야 합니다.")
 
@@ -76,6 +79,15 @@ class ReceiptCanvasStore:
 
     def export_portable(self, path: str, doc: ReceiptCanvasDocument) -> None:
         """이미지 애셋을 Base64 형태로 내장(Embed)한 휴대용(Portable) JSON을 내보냅니다."""
+        target = resolve_project_path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(self.to_portable_dict(doc), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    def to_portable_dict(self, doc: ReceiptCanvasDocument) -> dict:
+        """이미지 애셋을 data URL로 내장한 휴대용 양식(dict). 화면 편집기와 내보내기가 함께 쓴다."""
         portable_doc = self._normalize_canvas_width(
             ReceiptCanvasDocument.from_dict(doc.to_dict())
         )
@@ -94,13 +106,7 @@ class ReceiptCanvasStore:
             elem.embedded_data = (
                 f"data:image/{mime};base64,{base64.b64encode(raw).decode('ascii')}"
             )
-
-        target = resolve_project_path(path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
-            json.dumps(portable_doc.to_dict(), ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        return portable_doc.to_dict()
 
     def _restore_embedded_images(self, doc: ReceiptCanvasDocument) -> None:
         """내장된 Base64 이미지를 런타임 에셋(Asset) 디렉터리로 복원합니다."""
