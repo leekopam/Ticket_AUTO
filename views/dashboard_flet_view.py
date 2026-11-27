@@ -20,6 +20,7 @@ import threading
 
 logger = logging.getLogger(__name__)
 
+from backend.logging_setup import setup_file_logging
 from backend.composition import (
     create_phone_link_service,
     create_runtime_app_factory,
@@ -4758,24 +4759,9 @@ def _setup_file_logging() -> None:
     """빌드 환경에서 파일 로그를 활성화한다. 콘솔 없는 exe에서 오류 추적용."""
     if not getattr(sys, "frozen", False):
         return
-    try:
-        from logging.handlers import RotatingFileHandler
-        from project_paths import resolve_project_path
-        log_path = resolve_project_path(".runtime/app.log")
-        log_path.parent.mkdir(parents=True, exist_ok=True)
-        handler = RotatingFileHandler(
-            str(log_path), maxBytes=2 * 1024 * 1024, backupCount=3, encoding="utf-8"
-        )
-        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
-        root_logger = logging.getLogger()
-        root_logger.setLevel(logging.DEBUG)
-        root_logger.addHandler(handler)
-        # flet은 프레임마다 base64 DEBUG 로그를 남겨 로테이션(2MB×3)이 수초 만에
-        # 소진된다 — 장애 시점 WARNING이 남도록 flet 계열은 WARNING으로 올린다.
-        for name in ("flet", "flet_core", "flet_runtime"):
-            logging.getLogger(name).setLevel(logging.WARNING)
-    except Exception:
-        pass
+    # flet은 프레임마다 base64 DEBUG 로그를 남겨 로테이션(2MB×3)이 수초 만에
+    # 소진된다 — 장애 시점 WARNING이 남도록 flet 계열은 WARNING으로 올린다.
+    setup_file_logging(quiet_loggers=("flet", "flet_core", "flet_runtime"))
 
 
 def run_dashboard_app() -> None:
