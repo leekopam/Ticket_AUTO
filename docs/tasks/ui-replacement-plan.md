@@ -164,3 +164,4 @@ Android는 앱 안에서 화면을 하나씩 바꿔 끼우고 단계마다 APK�
 - 교훈: 0-7을 전체 테스트 없이 커밋해 빌드 계약 테스트를 깨뜨렸다. 커밋 전 전체 pytest(약 4분)와 desktop 단위·스모크 테스트를 매번 돌린다.
 - 2026-11-28 0-6 완료: 백엔드 PyInstaller spec(`build_support/specs/ticket_backend.spec`, Flet 제외·콘솔 실행 파일), electron-builder 폴더형 설치본, 설치본 스모크 통과. Job Object는 핸들을 떼어 보관해야 종료 코드가 보존됨(테스트로 고정). E2E 테스트도 일반 Chromium(`channel="chromium"`)으로 바꿔 빌드가 headless shell을 지워도 동작. 깨끗한 다른 PC 설치 확인은 미검증.
 - 2026-11-28 0-5 완료: 결정 1은 기본안(Python 카메라 유지 + JPEG 바이너리 WebSocket, 최신 프레임 우선) 확정. 합성 203KB 프레임 기준 지연 중앙값 11ms·95% 13ms(목표 150ms). 실제 카메라로는 5단계에서 확인.
+- 2026-11-28 0-8 완료(시작·메모리): Flet 기준값과 Electron 설치본을 같은 스크립트로 측정(`docs/perf/baseline.md`). QR 인식~결과 표시 시간은 카메라·위치폼이 필요해 5단계에서 스텁 런타임으로 측정하고, 그 결과로 엑셀 쓰기 통합(0-9 나머지) 여부를 정한다.
