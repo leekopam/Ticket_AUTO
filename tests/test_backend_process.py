@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import os
+import queue
 import subprocess
 import sys
+import threading
 import unittest
 from pathlib import Path
 
@@ -32,6 +34,16 @@ def _start_backend(token: str | None) -> subprocess.Popen:
     )
 
 
+def _read_line_with_timeout(process: subprocess.Popen, timeout_sec: float) -> str:
+    """준비 줄이 끝내 오지 않아도 테스트 전체가 멈추지 않게 시간 제한을 둔다."""
+    lines: queue.Queue[str] = queue.Queue()
+    threading.Thread(target=lambda: lines.put(process.stdout.readline()), daemon=True).start()
+    try:
+        return lines.get(timeout=timeout_sec).strip()
+    except queue.Empty:
+        raise AssertionError(f"{timeout_sec}초 안에 백엔드 준비 줄이 오지 않음") from None
+
+
 class BackendProcessTest(unittest.TestCase):
     def test_refuses_to_start_without_token(self) -> None:
         process = _start_backend(None)
@@ -42,7 +54,7 @@ class BackendProcessTest(unittest.TestCase):
     def test_announces_port_serves_health_and_exits_when_stdin_closes(self) -> None:
         process = _start_backend("process-test-token")
         try:
-            ready_line = process.stdout.readline().strip()
+            ready_line = _read_line_with_timeout(process, READY_TIMEOUT_SEC)
             self.assertTrue(ready_line.startswith(f"{READY_PREFIX} "), ready_line)
             port = int(ready_line.split()[1])
 

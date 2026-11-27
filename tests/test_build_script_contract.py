@@ -16,7 +16,8 @@ class BuildScriptContractTest(unittest.TestCase):
         required_fragments = [
             "$ErrorActionPreference = \"Stop\"",
             "$env:PLAYWRIGHT_BROWSERS_PATH = \"0\"",
-            "-m\", \"playwright\", \"install\", \"chromium\"",
+            "-m\", \"playwright\", \"install\", \"--no-shell\", \"chromium\"",
+            "chromium_headless_shell-*",
             "-m\", \"PyInstaller\", \"--clean\", \"--noconfirm\"",
             "build_support\\specs\\Ticket_AUTO_flat.spec",
             "playwright\\driver\\package\\.local-browsers",
