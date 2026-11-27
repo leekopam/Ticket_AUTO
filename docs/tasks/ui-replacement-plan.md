@@ -38,6 +38,8 @@ Python 백엔드 (화면 없는 프로세스, PyInstaller)
 - PC 화면 창: Electron 유지. pywebview(WebView2)는 Python 하나로 끝나 구조가 단순하지만, PC마다 엔진 버전이 달라질 수 있어 제외.
 - 위치폼 처리 브라우저: 지금처럼 앱 안에 Playwright Chromium 포함. 설치된 Edge 사용은 자동 업데이트·정책 영향으로 제외. Electron 내장 Chromium 재구현은 자동 수령 핵심 로직(`services/browser_service.py`) 재작성이 필요해 전환 이후 과제로도 잡지 않음.
 
+- Rust: 측정으로 병목이 확인된 곳에만 쓴다. 지금은 도입하지 않는다. 2026-11-27 측정(샘플 명단을 3,082행으로 늘린 복사본): 수령 기록 1회 623ms, 검색 247ms는 파일 전체 재읽기·재저장이 원인이라 처리 방식 개선이 먼저다. QR 인식 9ms·JPEG 압축 1.3ms는 이미 C/C++ 라이브러리라 Rust 이득이 거의 없다.
+
 ## 최적화 기준
 
 현재 Flet 설치본(`dist/Ticket_AUTO_flat`) 측정: 전체 1.2GB, Playwright 743MB(화면 있는 Chromium 387MB, 화면 없는 Chromium 254MB, node.exe 86MB), Flet 193MB, OpenCV 99MB.
