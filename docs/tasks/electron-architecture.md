@@ -51,12 +51,13 @@ Ticket_AUTO/
 
 계약 원문은 0-3에서 `docs/contracts/local-api.md`로 작성하고 계약 테스트로 고정한다. 아래는 형태 기준이다.
 
-- **접속:** 127.0.0.1, 빈 포트 자동 선택. 토큰은 Electron main이 실행마다 만들어 환경변수로 넘긴다. 모든 요청에 `Authorization: Bearer <토큰>`, WebSocket은 첫 메시지로 토큰 전달. 토큰 없거나 틀리면 401.
+- **접속:** 127.0.0.1에만 열고(0.0.0.0 금지), 빈 포트 자동 선택. 토큰은 Electron main이 실행마다 무작위로 만들어 환경변수로 Python에 넘기고, 화면에는 preload를 거쳐 전달한다(URL·로그·임시 파일에 남기지 않음).
+- **요청 검사 3종(모든 HTTP·WebSocket):** ① `Authorization: Bearer <토큰>`(WebSocket은 첫 메시지로 토큰, 확인 전 다른 메시지 무시) ② Host 헤더가 `127.0.0.1:<포트>`·`localhost:<포트>`일 때만 허용(DNS 재바인딩 차단) ③ Origin이 앱 전용 프로토콜(`app://ticket`)일 때만 허용. CORS 헤더는 보내지 않는다. 하나라도 틀리면 401/403. 이유: 사용자가 연 일반 웹페이지도 127.0.0.1 서버에 요청을 보낼 수 있다(Node inspector·Ollama·Zoom 사례).
 - **조회·명령:** HTTP JSON, 경로는 `/local/v1/<영역>/...`(scan, orders, receipt, settings, devices, system). 명령 응답은 결과가 확정된 뒤에 돌려준다(수령 완료는 엑셀 기록·인쇄 뒤, 확정 결정 유지).
 - **오류 형식:** `{"error": {"code": "EXCEL_LOCKED", "message": "한국어 안내"}}`. 코드는 화면이 분기에 쓰고, 문구는 그대로 보여 준다. 휴대폰 API의 오류 코드 이름과 겹치는 의미는 같은 이름을 쓴다.
 - **이벤트:** WebSocket `/local/v1/events` 하나. 메시지 `{"type": "...", "seq": 숫자, "data": {...}}`. 종류: `runtime.state`, `scan.result`, `camera.status`, `orders.changed`(data_version만), `devices.changed`, `settings.changed`.
 - **진실의 기준:** 이벤트는 "바뀌었다"는 알림이고, 화면은 연결·재연결 직후 `GET /local/v1/snapshot`으로 전체 상태를 다시 받는다. `seq`가 건너뛰면 스냅샷을 다시 받는다. 이벤트를 놓쳐도 화면이 틀린 상태로 남지 않게 하기 위해서다.
-- **카메라 미리보기:** 별도 WebSocket `/local/v1/camera`, JPEG 바이너리(지금 리스너가 넘기는 base64 문자열을 그대로 보내지 않음, 약 33% 크기 증가 회피). 화면이 그리기 전 새 프레임이 오면 이전 프레임은 버린다(최신 프레임 우선). 0-5 측정으로 이 방식이 탈락하면 이 절만 바꾼다.
+- **카메라 미리보기:** 별도 WebSocket `/local/v1/camera`, JPEG 바이너리(base64는 약 33% 커짐). 지금 `ScannerView._emit_preview_frame`은 JPEG를 base64 문자열로만 넘기므로, JPEG 바이트를 넘기는 리스너를 추가하고 base64 변환은 Flet 쪽 리스너로 옮긴다. 화면이 그리기 전 새 프레임이 오면 이전 프레임은 버린다(최신 프레임 우선). 0-5 측정으로 이 방식이 탈락하면 이 절만 바꾼다.
 
 ## 4. 화면 쪽 구조 (renderer)
 
@@ -64,16 +65,19 @@ Ticket_AUTO/
 - 상태는 `store`의 영역별 저장소(runtime, orders, devices, settings)에만 두고, 스냅샷·이벤트·명령 응답으로만 바꾼다. 화면은 저장소를 구독해 다시 그린다. 화면 안 지역 상태(입력 중 값, 펼침 여부)는 화면 모듈 안에 둔다.
 - 시안 JS(`ticket.js`, `ticket-tools.js`, `linear-preview.js`, `device-network.js`, `receipt-editor.js`)는 가짜 데이터·시연 동작과 화면 조작이 섞여 있다. 화면 조작(편집기 끌기·정렬·Undo 등)은 가져오고, 가짜 데이터·시연 분기는 버린다. 영수증 편집기는 가장 많이 재사용한다.
 - 무거운 화면(영수증 편집)은 처음 열 때 불러온다(동적 import).
-- 보안: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, CSP로 스크립트를 앱 내부 파일로 제한, 외부 페이지 이동·새 창 차단, 화면은 `file://` 대신 앱 전용 프로토콜로 연다. 위치폼은 Electron 창에 띄우지 않는다(지금처럼 Playwright Chromium이 담당).
+- 보안: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, CSP로 스크립트를 앱 내부 파일로 제한, 외부 페이지 이동·새 창 차단, preload가 받는 IPC는 보낸 창을 확인한다. 화면은 `file://` 대신 앱 전용 프로토콜(`app://ticket`, `protocol.handle`)로 연다. 이 프로토콜은 앱 준비 전에 `standard`·`secure`·`supportFetchAPI`로 등록하고, 요청 경로가 renderer 폴더 밖(`..`, 절대경로)이면 거부한다. 동적 import가 이 설정으로 되는지는 0-4에서 확인한다(문서에 명시 없음). 위치폼은 Electron 창에 띄우지 않는다(지금처럼 Playwright Chromium이 담당).
 
 ## 5. 실행 관리
 
 | 상황 | 동작 |
 |---|---|
-| 시작 | 단일 실행 잠금(두 번 실행 시 기존 창을 앞으로). 백엔드 실행 → 표준출력의 준비 줄(`READY <port>`)을 최대 20초 대기 → 화면 로드. 실패하면 원인 안내와 "다시 시작" 버튼 |
+| 시작 | 단일 실행 잠금(`requestSingleInstanceLock`, 두 번 실행 시 기존 창을 앞으로). 백엔드 실행(onedir, 표준입력은 파이프로 연결) → 표준출력의 준비 줄(`READY <port>`)을 최대 20초 대기 → `GET /local/v1/system/health` 성공 확인 → 화면 로드. 실패하면 원인 안내와 "다시 시작" 버튼 |
 | 백엔드 비정상 종료 | 자동 재시작 1회. 다시 죽으면 자동 재시작하지 않고 화면에 안내(카메라 점유·위치폼 로그인 상태가 반복 재시작으로 꼬이지 않게) |
-| 종료 | 화면 닫힘 → `POST /local/v1/system/shutdown` → 최대 5초 대기 → 남은 프로세스 트리 강제 종료(Playwright Chromium 포함). 종료 후 남은 프로세스 0개를 테스트로 확인 |
+| 종료 | 화면 닫힘 → `POST /local/v1/system/shutdown` → 최대 5초 대기 → `taskkill /PID <pid> /T /F`로 남은 트리 강제 종료. Node의 `kill()`은 Windows에서 손자 프로세스(Playwright Chromium)를 남기므로 쓰지 않는다. 종료 후 남은 프로세스 0개를 테스트로 확인 |
+| Electron 비정상 종료 | Python이 표준입력 끝(EOF)을 감지하면 스스로 정상 종료 절차를 밟는다. Python은 시작 시 자신을 Windows Job Object(`KILL_ON_JOB_CLOSE`, pywin32)에 넣어 Python이 죽으면 Chromium 등 자식도 함께 끝나게 한다. 둘 다 0-6에서 강제 종료 시험으로 확인 |
 | 로그 | 기존 `.runtime/app.log` 유지. Electron main 로그는 같은 폴더 `desktop.log`. 화면 오류는 preload를 거쳐 main 로그로 보낸다. 개인정보(이름·연락처)는 기존 마스킹 함수를 거친다 |
+
+- 명단 캐시: 엑셀 파일은 사람이 직접 열어 고칠 수 있으므로, 조회할 때마다 파일 수정 시각·크기를 확인해 바뀌었으면 다시 읽는다(파일 감시 이벤트에만 의존하지 않음).
 
 ## 6. 테스트 계층
 
@@ -108,7 +112,18 @@ Ticket_AUTO/
 - 새 빌드: 백엔드는 기존 PyInstaller spec을 바탕으로 진입점만 `backend/app.py`로 바꾼 별도 spec(Flet 제외, `--no-shell`로 화면 없는 Chromium 제외). Electron은 electron-builder로 지금처럼 폴더째 복사하는 형태(설치 프로그램 없음)로 시작하고, 백엔드 폴더를 앱 리소스로 넣는다.
 - Electron 버전은 0-4에서 당시 안정 버전으로 고정하고, 보안 업데이트만 따라간다. 자동 업데이트 기능은 넣지 않는다(지금 운영 방식과 같음).
 
-## 9. 아직 측정으로 정할 것
+## 9. 검토 기록 (2026-11-27, solution 조사)
+
+| 판단 | 근거(확인 수준) |
+|---|---|
+| 127.0.0.1만으로는 안전하지 않음 → 토큰·Host·Origin 검사 | Node.js Security Best Practices §DNS rebinding(본문 확인), Jupyter Server 보안 문서 토큰 기본값(본문 확인), OWASP WebSocket Cheat Sheet §Session Management·Origin(본문 확인), Ollama CVE-2024-28224·Zoom CVE-2019-13450(검색 요약만) |
+| Chrome의 로컬 네트워크 접근 권한 요청(Chrome 142~)은 보조 수단일 뿐 | developer.chrome.com Local Network Access 블로그·가이드(본문 확인). 사용자가 허용할 수 있고 Electron 적용 여부 미확인 |
+| 통신은 HTTP·WebSocket 유지, 표준입출력 방식은 채택 안 함 | 표준입출력은 포트가 없지만 카메라 바이너리·이벤트를 직접 프레이밍하고 main이 모두 중계해야 함. 기존 FastAPI·테스트 도구 재사용과 Jupyter·Datasette Desktop의 같은 구조 사례(소스 확인)를 우선. 위 검사 3종으로 노출 위험을 막음 |
+| 종료는 `taskkill /T /F`, 비정상 종료는 EOF 감지 + Job Object | Node child_process 문서(본문 확인), JupyterLab Desktop `server.ts`의 taskkill 사용(소스 확인), Microsoft JOBOBJECT_BASIC_LIMIT_INFORMATION(본문 확인). Node에는 Job Object API가 없어 Python 쪽에서 설정(추론) |
+| 화면은 앱 전용 프로토콜, `file://` 금지 | Electron Security §Avoid usage of the file:// protocol, protocol API(본문 확인) |
+| PyInstaller onedir | PyInstaller operating-mode(onefile은 시작이 느림, 본문 확인). 백신 오탐은 기존 빌드와 같은 조건이며 bootloader 직접 빌드는 오탐 발생 시 검토 |
+
+## 10. 아직 측정으로 정할 것
 
 - 카메라 미리보기 방식(0-5).
 - 백엔드 준비 대기 20초가 실제 시작 시간에 맞는지(0-8 측정 후 조정).
