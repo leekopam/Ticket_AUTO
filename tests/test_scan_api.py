@@ -83,6 +83,11 @@ class ScanApiTest(unittest.TestCase):
                              side_effect=lambda src: self.data_path.write_bytes(Path(src).read_bytes()) and self.data_path)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # 명단 파일 위치를 임시 파일로 고정(실제 프로젝트 명단 유무와 무관하게)
+        self.roster_path = self.data_path
+        roster_patch = mock.patch("backend.scan_api.ensure_managed_data_file", side_effect=lambda: self.roster_path)
+        roster_patch.start()
+        self.addCleanup(roster_patch.stop)
         router = create_scan_router(
             runtime_manager=self.runtime, camera_service=FakeCameras(), settings_store=self.settings_store,
             excel_provider=lambda: ExcelService(str(self.data_path)), last_result=lambda: None, publish=self.hub.publish,
@@ -130,6 +135,14 @@ class ScanApiTest(unittest.TestCase):
         self.assertTrue(ExcelService(str(self.data_path)).find_order("ORDER-001").is_received)
         bad = self.client.post("/local/v1/scan/roster", headers=HEADERS, params={"name": "a.csv"}, content=b"x")
         self.assertEqual(bad.status_code, 415)
+
+    def test_new_install_without_roster_guides_selection_and_blocks_start(self) -> None:
+        self.roster_path = Path(self._tmp.name) / "missing.xlsx"
+        roster = self.client.get("/local/v1/scan", headers=HEADERS).json()["roster"]
+        self.assertEqual((roster["present"], roster["total"]), (False, 0))
+        start = self.client.post("/local/v1/scan/start", headers=HEADERS)
+        self.assertEqual(start.json()["error"]["code"], "NO_ROSTER")
+        self.assertEqual(self.runtime.calls, [])
 
     def test_order_result_splits_tickets(self) -> None:
         order = Order(order_number="O-1", name="가", phone="", seat="", goods=["입장권 x1", "키링 x2"])

@@ -15,6 +15,7 @@ from backend.events import EventHub
 from backend.local_api import API_PREFIX, error_response
 from models.order_model import Order
 from models.receipt_settings_model import ReceiptSettings
+from project_paths import ensure_managed_data_file
 from services.device_presence import operator_label
 from services.excel_service import ExcelService
 from services.receipt_print_pipeline import print_order_receipt, render_receipt_preview_base64
@@ -61,6 +62,9 @@ def create_orders_router(
     def list_orders(q: str = "", filter: str = "all") -> dict:  # noqa: A002 - 쿼리 이름이 화면 계약
         if filter not in FILTERS:
             return error_response("INVALID_FILTER", "알 수 없는 수령 상태 필터예요.", 422)
+        if not ensure_managed_data_file().exists():
+            # 새 설치 PC: 명단이 아직 없으면 오류 대신 빈 목록(화면이 명단 선택을 안내한다)
+            return {"total": 0, "counts": {"received": 0, "pending": 0}, "orders": []}
         excel = excel_provider()
         orders = excel.search_orders_all("")
         try:

@@ -1,12 +1,10 @@
 'use strict';
 // 영수증 편집 스모크: 실제 저장된 일반·상품 양식을 편집기가 읽는지 확인한다(저장은 하지 않는다).
-const { test, expect, _electron: electron } = require('@playwright/test');
-const path = require('node:path');
-
-const APP_DIR = path.join(__dirname, '..', '..');
+const { test, expect } = require('@playwright/test');
+const { launchApp } = require('./launch');
 
 test('영수증 편집이 실제 양식을 열고 일반·상품 양식을 바꿔 볼 수 있다', async () => {
-  const app = await electron.launch({ args: [APP_DIR] });
+  const app = await launchApp();
   const page = await app.firstWindow();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));

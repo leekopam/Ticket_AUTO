@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from backend.local_api import API_PREFIX, error_response
 from models.order_model import Order
-from project_paths import copy_data_file_to_managed_location
+from project_paths import copy_data_file_to_managed_location, ensure_managed_data_file
 from services.excel_service import ExcelService
 from services.receipt_settings_store import ReceiptSettingsStore
 from viewmodels.order_rules import split_order_goods
@@ -88,14 +88,17 @@ def create_scan_router(
         }
 
     def roster_state() -> dict:
+        # present: 명단 파일이 있음(새 설치 PC는 없음), readable: 열어서 주문을 읽음
+        if not ensure_managed_data_file().exists():
+            return {"total": 0, "received": 0, "pending": 0, "present": False, "readable": False}
         try:
-            excel = excel_provider()
-            orders = excel.search_orders_all("")
+            orders = excel_provider().search_orders_all("")
         except Exception:
             logger.warning("명단을 읽지 못함", exc_info=True)
-            return {"total": 0, "received": 0, "pending": 0, "readable": False}
+            return {"total": 0, "received": 0, "pending": 0, "present": True, "readable": False}
         received = sum(1 for o in orders if o.is_received)
-        return {"total": len(orders), "received": received, "pending": len(orders) - received, "readable": True}
+        return {"total": len(orders), "received": received, "pending": len(orders) - received,
+                "present": True, "readable": True}
 
     @router.get("")
     def scan_state() -> dict:
@@ -112,6 +115,8 @@ def create_scan_router(
 
     @router.post("/start")
     def start():
+        if not ensure_managed_data_file().exists():
+            return error_response("NO_ROSTER", "행사 명단 파일을 먼저 선택하세요.", 409)
         with control_lock:
             if not runtime_manager.start():
                 return error_response("START_FAILED", "운영을 시작하지 못했어요. 카메라 연결과 명단 파일을 확인하세요.", 409)
