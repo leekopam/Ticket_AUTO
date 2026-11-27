@@ -39,6 +39,8 @@ const EVENT_HANDLERS = {
   'devices.changed': () => store.set('devicesChanged', { at: Date.now() }),
   'orders.changed': () => store.set('ordersChanged', { at: Date.now() }),
   'settings.changed': () => store.set('settingsChanged', { at: Date.now() }),
+  'scan.result': (data) => store.set('scanResult', data),
+  'camera.status': (data) => store.set('cameraStatus', data),
 };
 
 function connect(connection) {

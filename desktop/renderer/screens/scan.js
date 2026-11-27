@@ -1,14 +1,216 @@
-// 티켓 확인 화면. 내용은 해당 화면 단계에서 시안을 실제 데이터에 연결해 채운다.
-import { createHeader } from '../lib/header.js';
+// 티켓 확인 화면: 운영 시작·중지, 명단 교체, 카메라 미리보기·선택·초점, 처리 결과, 현장 도구, 주문 목록.
+// QR 인식부터 위치폼 수령·기록·출력까지는 백엔드 런타임이 자동으로 처리한다(수동 확정 버튼 없음).
+import { announce, button, el } from '../lib/dom.js';
+import { createHeader, runtimeLabel } from '../lib/header.js';
 
-let header = null;
+const ACTIVE_STATES = new Set(['STARTING', 'RUNNING', 'RECOVERING', 'STOPPING']);
+const RECONNECT_MS = 1000;
+const FRAME_HEADER_BYTES = 8;
 
-export function mount(root, { store }) {
-  header = createHeader({ title: '티켓 확인', store });
-  root.append(header.element);
+let cleanup = [];
+
+export function mount(root, { api, store }) {
+  const view = { state: null, lastResult: null, running: false };
+  const fileNote = el('p', { id: 'file-note', role: 'status' });
+
+  // ── 머리줄 카메라 선택 ──
+  const cameraSelect = el('select', { className: 'input', id: 'camera', 'aria-describedby': 'camera-preview-note' });
+  const header = createHeader({ title: '티켓 확인', store, tools: [el('div', { className: 'header-camera' }, el('label', { for: 'camera' }, '카메라'), cameraSelect)] });
+
+  // ── 명단·운영 바 ──
+  const rosterSummary = el('span', { id: 'excel-filename' });
+  const rosterInput = el('input', { id: 'excel', type: 'file', accept: '.xlsx,.xlsm', hidden: true, 'aria-label': '위치폼 엑셀 선택' });
+  const chooseButton = button('파일 선택', () => rosterInput.click(), { 'aria-controls': 'excel', 'aria-describedby': 'file-note', dataset: { action: 'choose-excel' } });
+  const stopButton = button('스캔 중지', () => stopRuntime(), { id: 'change-roster', 'aria-describedby': 'file-note' });
+  const startButton = button('운영 시작', () => startRuntime(), { id: 'start-operation', variant: 'primary' });
+  const operationBar = el('section', { className: 'operation-bar', 'aria-label': '행사 명단과 운영' },
+    el('div', { className: 'excel-control' },
+      el('div', { className: 'roster-heading' }, el('strong', {}, '행사 명단'), el('span', { className: 'info' }, '위치폼 · .xlsx')),
+      el('div', { className: 'excel-picker' }, el('div', { className: 'roster-file' }, rosterSummary), chooseButton, rosterInput),
+      fileNote),
+    el('div', { className: 'operation-controls' }, stopButton, startButton));
+
+  // ── 카메라 ──
+  const cameraStatus = el('span', { className: 'camera-status', id: 'camera-status' }, '대기');
+  const canvas = el('canvas', { className: 'camera-canvas', width: 640, height: 360, 'aria-label': '카메라 미리보기' });
+  const caption = el('p', { className: 'camera-caption' }, 'QR을 비추면 자동으로 처리해요');
+  const previewNote = el('span', { className: 'camera-preview-label', id: 'camera-preview-note', role: 'status' });
+  const cameraFeed = el('div', { className: 'camera-feed' }, canvas, caption, previewNote);
+  const received = el('strong', { dataset: { count: 'received' } }, '0');
+  const pending = el('strong', { dataset: { count: 'pending' } }, '0');
+
+  // ── 현장 도구(카메라·위치폼) ──
+  const focusMode = el('select', { className: 'input', id: 'focus-mode' }, el('option', { value: 'auto' }, '자동'), el('option', { value: 'manual' }, '수동'));
+  const focusValue = el('input', { id: 'focus-value', type: 'range', min: 0, max: 255, value: 128, disabled: true });
+  const focusOutput = el('output', { id: 'focus-output' }, '128');
+  const fieldStatus = el('p', { id: 'focus-note', role: 'status' });
+  const fieldTools = el('details', { className: 'field-tools' }, el('summary', {}, '카메라·위치폼'),
+    el('div', {},
+      button('카메라 목록 새로고침', () => refreshCameras(), { id: 'refresh-cameras' }),
+      el('label', {}, '초점 모드', focusMode),
+      el('label', {}, '수동 초점 ', focusValue, focusOutput),
+      fieldStatus,
+      button('위치폼 열기', () => witchform('/scan/witchform/open', '위치폼 창을 열었어요.')),
+      button('위치폼 재로그인', () => witchform('/scan/witchform/relogin', '위치폼 로그인 창을 열었어요. 로그인하면 자동으로 이어서 처리해요.'))));
+
+  const aside = el('aside', { className: 'work-aside' },
+    el('section', { className: 'camera-panel' }, el('div', { className: 'section-head' }, el('span', { className: 'section-title' }, 'QR 스캔'), cameraStatus), cameraFeed),
+    el('div', { className: 'metrics', 'aria-label': '현재 행사 주문 현황' },
+      el('div', { className: 'metric' }, received, el('span', {}, '수령 완료')),
+      el('div', { className: 'metric' }, pending, el('span', {}, '미수령'))),
+    fieldTools);
+
+  // ── 처리 결과 ──
+  const resultStatus = el('span', { className: 'badge', id: 'result-status' }, '대기');
+  const resultName = el('h2', { className: 'order-name' }, '다음 QR 대기');
+  const resultId = el('p', { className: 'order-id' });
+  const resultPhone = el('span', { dataset: { phone: '' } });
+  const resultContact = el('p', { className: 'order-contact', hidden: true }, '연락처 ', resultPhone);
+  const statusNote = el('p', { className: 'status-note', role: 'status' }, '운영을 시작하고 QR을 카메라에 비추세요.');
+  const goodsLines = el('div', { className: 'goods-lines', tabIndex: 0, 'aria-label': '스캔한 주문의 굿즈 목록' });
+  const purchase = el('section', { className: 'purchase-items', 'aria-label': '추가 구매 상품', hidden: true }, el('h3', {}, '추가 구매 상품'), goodsLines);
+  const result = el('section', { className: 'result-panel scan-result', id: 'result', 'aria-label': '처리 결과', 'aria-live': 'polite' },
+    el('div', { className: 'result-top' }, resultStatus),
+    el('div', { className: 'scan-identity' }, resultName, resultId, resultContact, statusNote),
+    purchase);
+
+  root.append(header.element, operationBar, el('div', { className: 'work-content' }, aside,
+    el('main', { className: 'work-main' }, el('div', { className: 'list-workspace' }, result))));
+
+  // ── 그리기 ──
+  function drawRuntime(state) {
+    view.running = ACTIVE_STATES.has(state.runtime.state);
+    startButton.hidden = view.running;
+    stopButton.hidden = !view.running;
+    stopButton.disabled = state.runtime.state === 'STOPPING';
+    chooseButton.disabled = view.running;
+    cameraSelect.disabled = state.runtime.state === 'STARTING' || state.runtime.state === 'STOPPING';
+    cameraStatus.textContent = view.running ? (state.runtime.state === 'RUNNING' ? '다음 QR 대기' : runtimeLabel(state.runtime.state)) : '중지됨';
+    if (state.runtime.message && view.lastResult) statusNote.textContent = state.runtime.message;
+    document.body.dataset.stage = state.runtime.state === 'ERROR' ? 'print-error' : view.lastResult ? 'received' : 'idle';
+  }
+
+  function drawResult(order) {
+    view.lastResult = order;
+    if (!order) return;
+    resultStatus.textContent = order.received ? '수령 완료' : '처리 중';
+    resultStatus.className = `badge ${order.received ? 'is-success' : ''}`;
+    resultName.textContent = order.name || '이름 없음';
+    resultId.textContent = order.order_number;
+    resultPhone.textContent = order.phone || '없음';
+    resultContact.hidden = false;
+    purchase.hidden = !order.goods_items.length;
+    goodsLines.replaceChildren(...order.goods_items.map((item) => el('div', { className: 'goods-line' }, el('span', {}, item))));
+  }
+
+  function drawScanState(s) {
+    view.state = s;
+    cameraSelect.replaceChildren(...(s.cameras.length ? s.cameras : [{ index: s.camera_index, name: '카메라를 찾지 못함' }])
+      .map((c) => el('option', { value: String(c.index), selected: c.index === s.camera_index }, c.name)));
+    previewNote.textContent = s.cameras.find((c) => c.index === s.camera_index)?.name || '';
+    rosterSummary.textContent = s.roster.readable ? `현재 명단 · 주문 ${s.roster.total}건` : '명단을 읽지 못했어요';
+    received.textContent = String(s.roster.received);
+    pending.textContent = String(s.roster.pending);
+    focusMode.value = s.focus.mode;
+    focusValue.disabled = s.focus.mode !== 'manual';
+    if (s.focus.value != null) { focusValue.value = String(s.focus.value); focusOutput.textContent = String(Math.round(s.focus.value)); }
+    if (s.focus.manual_supported === false) fieldStatus.textContent = '이 카메라는 수동 초점을 지원하지 않아요.';
+    if (s.last_result) drawResult(s.last_result);
+  }
+
+  async function load() {
+    try {
+      drawScanState(await api.get('/scan'));
+    } catch (error) {
+      announce(fileNote, `티켓 확인 상태를 불러오지 못했어요. ${error.message}`, { error: true });
+    }
+  }
+
+  async function act(action, target, successText) {
+    try {
+      const outcome = await action();
+      if (successText) announce(target, successText);
+      return outcome;
+    } catch (error) {
+      announce(target, error.message, { error: true });
+      return null;
+    }
+  }
+
+  function startRuntime() { act(() => api.post('/scan/start'), fileNote, '운영을 시작했어요. QR을 카메라에 비추세요.'); }
+  function stopRuntime() { act(() => api.post('/scan/stop'), fileNote, 'QR 대기를 멈췄어요. 수령 기록은 그대로예요.'); }
+  function witchform(path, text) { act(() => api.post(path), fieldStatus, text); }
+
+  async function refreshCameras() {
+    const outcome = await act(() => api.get('/scan/cameras'), fieldStatus, '카메라 목록을 다시 확인했어요.');
+    if (outcome) drawScanState({ ...view.state, cameras: outcome.cameras });
+  }
+
+  cameraSelect.addEventListener('change', () => act(() => api.post('/scan/camera', { index: Number(cameraSelect.value) }), fieldStatus, '카메라를 바꿨어요.'));
+  focusMode.addEventListener('change', () => { focusValue.disabled = focusMode.value !== 'manual'; saveFocus(); });
+  focusValue.addEventListener('input', () => { focusOutput.textContent = focusValue.value; });
+  focusValue.addEventListener('change', saveFocus);
+  async function saveFocus() {
+    const body = { mode: focusMode.value, value: focusMode.value === 'manual' ? Number(focusValue.value) : null };
+    const outcome = await act(() => api.put('/scan/focus', body), fieldStatus);
+    if (outcome) announce(fieldStatus, outcome.message);
+  }
+
+  rosterInput.addEventListener('change', async () => {
+    const file = rosterInput.files[0];
+    rosterInput.value = '';
+    if (!file) return;
+    const outcome = await act(() => api.upload(`/scan/roster?name=${encodeURIComponent(file.name)}`, file), fileNote);
+    if (outcome) {
+      announce(fileNote, `${file.name} 명단을 적용했어요.${outcome.restored ? ` 처리 완료 ${outcome.restored}건을 이어 받았어요.` : ''}`);
+      load();
+    }
+  });
+
+  // ── 카메라 미리보기(최신 프레임만 그림) ──
+  const context = canvas.getContext('2d');
+  let socket = null;
+  let closed = false;
+  let drawing = false;
+  let pendingFrame = null;
+  async function drawFrame(buffer) {
+    if (drawing) { pendingFrame = buffer; return; }
+    drawing = true;
+    try {
+      const bitmap = await createImageBitmap(new Blob([buffer.slice(FRAME_HEADER_BYTES)], { type: 'image/jpeg' }));
+      if (canvas.width !== bitmap.width) { canvas.width = bitmap.width; canvas.height = bitmap.height; }
+      context.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      cameraFeed.classList.add('has-frame');
+    } catch {
+      // 깨진 프레임 하나는 건너뛴다(다음 프레임이 곧 온다).
+    } finally {
+      drawing = false;
+      if (pendingFrame) { const next = pendingFrame; pendingFrame = null; drawFrame(next); }
+    }
+  }
+  function openCamera() {
+    socket = new WebSocket(api.eventsUrl.replace(/\/events$/, '/camera'));
+    socket.binaryType = 'arraybuffer';
+    socket.addEventListener('open', () => socket.send(JSON.stringify({ token: api.token })));
+    socket.addEventListener('message', (event) => drawFrame(event.data));
+    socket.addEventListener('close', () => { if (!closed) setTimeout(openCamera, RECONNECT_MS); });
+  }
+  openCamera();
+
+  const off = store.subscribe((state, area) => {
+    if (area === 'runtime' || area === 'connection') drawRuntime(state);
+    if (area === 'scanResult') { drawResult(state.scanResult); statusNote.textContent = '처리 중이에요.'; load(); }
+    if (area === 'cameraStatus') cameraStatus.textContent = state.cameraStatus.message || cameraStatus.textContent;
+    if (area === 'ordersChanged') load();
+  });
+  drawRuntime(store.get());
+  cleanup = [off, header.destroy, () => { closed = true; socket?.close(); }];
+  load();
 }
 
 export function unmount() {
-  header?.destroy();
-  header = null;
+  for (const stop of cleanup) stop();
+  cleanup = [];
+  delete document.body.dataset.stage;
 }
