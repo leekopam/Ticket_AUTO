@@ -39,6 +39,8 @@ pyinstaller==6.19.0
 fastapi==0.123.10
 uvicorn==0.38.0
 httpx==0.28.1
+# PC 화면(Electron) 로컬 API 이벤트 WebSocket — uvicorn WebSocket 구현. Flet 제거 후에도 필요해 직접 의존성으로 고정
+websockets==16.0
 
 # LAN API 서버 자체서명 인증서 생성 (안드로이드 페어링)
 cryptography==48.0.1
