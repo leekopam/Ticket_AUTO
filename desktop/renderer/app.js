@@ -37,6 +37,7 @@ const EVENT_HANDLERS = {
   'runtime.state': (data) => store.set('runtime', data),
   // 기기 목록이 바뀌었다는 알림만 오므로, 연결 화면이 다시 조회하도록 새 표식을 남긴다.
   'devices.changed': () => store.set('devicesChanged', { at: Date.now() }),
+  'orders.changed': () => store.set('ordersChanged', { at: Date.now() }),
 };
 
 function connect(connection) {

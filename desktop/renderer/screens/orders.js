@@ -1,14 +1,217 @@
-// 주문 검색 화면. 내용은 해당 화면 단계에서 시안을 실제 데이터에 연결해 채운다.
+// 주문 검색 화면: 현재 행사 주문 목록·검색·수령 상태 필터, 상세, 영수증 미리보기·재출력, 처리 기록 초기화.
+// API: /local/v1/orders. 재출력은 수령 기록을 바꾸지 않는다.
+import { announce, button, confirmAction, el } from '../lib/dom.js';
 import { createHeader } from '../lib/header.js';
 
-let header = null;
+const SEARCH_DEBOUNCE_MS = 200;
+const FILTERS = [['all', '전체'], ['pending', '미수령'], ['received', '수령 완료']];
 
-export function mount(root, { store }) {
-  header = createHeader({ title: '주문 검색', store });
-  root.append(header.element);
+let cleanup = [];
+
+export function mount(root, { api, store }) {
+  const header = createHeader({ title: '주문 검색', store });
+  const view = { q: '', filter: 'all', selected: null, data: null, loading: false };
+
+  const total = el('span', { dataset: { orderTotal: '' } }, '0');
+  const shownCount = el('span', { dataset: { searchCount: '' } }, '0');
+  const search = el('input', { type: 'search', placeholder: '이름·연락처·주문번호·상품·기기', 'aria-label': '이름 연락처 주문번호 상품 기기 검색' });
+  const filterButtons = FILTERS.map(([key, label]) => el('button', { type: 'button', onclick: () => setFilter(key), dataset: { filter: key }, 'aria-pressed': String(key === 'all') }, label));
+  const list = el('div', { className: 'mini-list', id: 'order-list', 'aria-label': '주문 목록' });
+  const empty = el('p', { id: 'search-empty', hidden: true });
+  const listSection = el('section', { className: 'pc-paper' },
+    el('div', { className: 'section-head' }, el('h2', { className: 'h2' }, '주문 ', total, '건'),
+      el('span', { className: 'info', role: 'status', 'aria-atomic': 'true' }, '표시 ', shownCount, '건')),
+    el('label', { className: 'search' }, search),
+    el('div', { className: 'filters', 'aria-label': '수령 상태 필터' }, filterButtons),
+    el('div', { className: 'list-heading' }, el('span', {}, '주문'), el('span', {}, '굿즈 상태')),
+    list, empty);
+
+  // ── 상세 ──
+  const detailBadge = el('span', { className: 'badge', id: 'result-status' });
+  const detailName = el('h2', { className: 'order-name' });
+  const detailId = el('p', { className: 'order-id' });
+  const detailPhone = el('span', { dataset: { phone: '' } });
+  const admission = el('strong', { dataset: { admission: '' } });
+  const goodsState = el('strong', { dataset: { goodsState: '' } });
+  const goodsLines = el('div', { className: 'goods-lines' });
+  const seat = el('dd', { dataset: { seat: '' } });
+  const tickets = el('dd');
+  const processedAt = el('dd', { dataset: { processed: '' } });
+  const station = el('dd', { dataset: { station: '' } });
+  const actionMessage = el('p', { className: 'action-message', role: 'status' });
+  const copyButton = button('주문번호 복사', () => copyOrderNumber(), { dataset: { action: 'copy-id' } });
+  const previewButton = button('영수증 미리보기', () => openPreview(previewButton), { dataset: { action: 'preview-receipt' } });
+  const printButton = button('영수증 재출력', () => reprint(printButton), { variant: 'primary', dataset: { action: 'print' } });
+  const detailEmpty = el('p', { className: 'info' }, '목록에서 주문을 고르면 상세가 보여요.');
+  const detailBody = el('div', { hidden: true },
+    el('div', { className: 'result-top' }, el('span', { className: 'result-context' }, '선택한 주문'), detailBadge),
+    detailName, detailId, el('p', { className: 'order-contact' }, '연락처 ', detailPhone),
+    el('div', { className: 'state-pair' },
+      el('div', { className: 'state-cell' }, el('span', {}, '입장'), admission),
+      el('div', { className: 'state-cell' }, el('span', {}, '굿즈'), goodsState)),
+    goodsLines,
+    el('section', { className: 'work-history' }, el('h3', {}, '현재 행사 처리 내역'),
+      el('dl', {}, el('dt', {}, '좌석'), seat, el('dt', {}, '입장권'), tickets, el('dt', {}, '처리 시각'), processedAt, el('dt', {}, '처리 기기'), station),
+      copyButton),
+    el('div', { className: 'result-actions' }, previewButton, printButton));
+  const detail = el('section', { className: 'result-panel', id: 'result', tabIndex: -1, 'aria-label': '선택한 주문 상세', 'aria-live': 'polite' }, detailEmpty, detailBody, actionMessage);
+
+  // ── 처리 기록 관리 ──
+  const resetStatus = el('p', { role: 'status' });
+  const resetButton = button('처리 기록 초기화…', () => resetProcessing(), { dataset: { action: 'reset-log' } });
+  const recordTools = el('details', { className: 'field-tools' }, el('summary', {}, '처리 기록 관리'),
+    el('div', {}, el('p', {}, '운영을 중지한 뒤 현재 행사의 수령 기록을 비울 수 있어요. 명단은 유지되고 백업(data.xlsx.bak)이 남아요.'), resetButton, resetStatus));
+
+  root.append(header.element, el('div', { className: 'work-content' },
+    el('main', { className: 'work-main' }, el('div', { className: 'order-layout' }, listSection, detail), recordTools)));
+
+  function setFilter(key) {
+    view.filter = key;
+    for (const b of filterButtons) b.setAttribute('aria-pressed', String(b.dataset.filter === key));
+    load();
+  }
+
+  let debounce = null;
+  search.addEventListener('input', () => {
+    clearTimeout(debounce);
+    debounce = setTimeout(() => { view.q = search.value.trim(); load(); }, SEARCH_DEBOUNCE_MS);
+  });
+
+  function selectedOrder() {
+    return view.data?.orders.find((o) => o.order_number === view.selected) || null;
+  }
+
+  function drawList() {
+    const { orders } = view.data;
+    const focused = list.contains(document.activeElement) ? document.activeElement.dataset.order : null;
+    list.replaceChildren(...orders.map((o) => {
+      const row = el('button', { className: 'order-row', type: 'button', dataset: { order: o.order_number }, 'aria-controls': 'result', 'aria-pressed': String(o.order_number === view.selected) },
+        el('span', {}, el('strong', { className: 'row-name' }, o.name || '이름 없음'), el('small', { className: 'row-meta' }, o.order_number)),
+        el('span', { className: `badge ${o.received ? 'is-success' : ''}` }, o.received ? '수령 완료' : '미수령'));
+      row.addEventListener('click', () => { view.selected = o.order_number; actionMessage.textContent = ''; drawList(); drawDetail(); });
+      return row;
+    }));
+    if (focused) list.querySelector(`[data-order="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    total.textContent = String(view.data.total);
+    shownCount.textContent = String(orders.length);
+    const searching = view.q || view.filter !== 'all';
+    empty.hidden = orders.length > 0;
+    empty.textContent = view.data.total === 0 ? '명단에 주문이 없어요. 티켓 확인 화면에서 명단 파일을 선택하세요.' : searching ? '일치하는 주문이 없어요.' : '표시할 주문이 없어요.';
+  }
+
+  function drawDetail() {
+    const o = selectedOrder();
+    detailEmpty.hidden = Boolean(o);
+    detailBody.hidden = !o;
+    if (!o) return;
+    detailBadge.textContent = o.received ? '수령 완료' : '미수령';
+    detailBadge.className = `badge ${o.received ? 'is-success' : ''}`;
+    detailName.textContent = o.name || '이름 없음';
+    detailId.textContent = o.order_number;
+    detailPhone.textContent = o.phone || '없음';
+    admission.textContent = o.received ? '완료' : '미완료';
+    goodsState.textContent = o.goods_items.length ? (o.received ? '수령 완료' : '미수령') : '추가 구매 없음';
+    goodsLines.replaceChildren(...o.goods_items.map((item) => el('div', { className: 'goods-line' }, el('span', {}, item))));
+    seat.textContent = o.seat || '미지정';
+    tickets.textContent = o.ticket_items.join(', ') || '없음';
+    processedAt.textContent = o.time_text || '미처리';
+    station.textContent = o.device_text || '미처리';
+  }
+
+  async function load() {
+    view.loading = true;
+    list.setAttribute('aria-busy', 'true');
+    try {
+      const params = new URLSearchParams({ q: view.q, filter: view.filter });
+      view.data = await api.get(`/orders?${params}`);
+      if (view.selected && !view.data.orders.some((o) => o.order_number === view.selected)) view.selected = null;
+      drawList();
+      drawDetail();
+    } catch (error) {
+      empty.hidden = false;
+      empty.textContent = `주문을 불러오지 못했어요. ${error.message}`;
+    } finally {
+      view.loading = false;
+      list.removeAttribute('aria-busy');
+    }
+  }
+
+  async function copyOrderNumber() {
+    const o = selectedOrder();
+    if (!o) return;
+    try {
+      await navigator.clipboard.writeText(o.order_number);
+      announce(actionMessage, `주문번호 ${o.order_number}를 복사했어요.`);
+    } catch {
+      announce(actionMessage, '복사하지 못했어요. 주문번호를 직접 선택해 복사하세요.', { error: true });
+    }
+  }
+
+  async function reprint(trigger) {
+    const o = selectedOrder();
+    if (!o) return;
+    trigger.disabled = true;
+    announce(actionMessage, '영수증을 출력하고 있어요.');
+    try {
+      const { copies } = await api.post(`/orders/${encodeURIComponent(o.order_number)}/reprint`);
+      announce(actionMessage, `영수증 ${copies}매를 다시 출력했어요. 입장·굿즈 상태와 집계는 그대로예요.`);
+    } catch (error) {
+      announce(actionMessage, error.message, { error: true });
+    } finally {
+      trigger.disabled = false;
+    }
+  }
+
+  async function openPreview(trigger) {
+    const o = selectedOrder();
+    if (!o) return;
+    trigger.disabled = true;
+    try {
+      const { images } = await api.get(`/orders/${encodeURIComponent(o.order_number)}/receipt-preview`);
+      const title = el('h2', { className: 'h2', id: 'receipt-preview-title', tabIndex: -1 }, `영수증 미리보기${images.length > 1 ? ` (${images.length}장)` : ''}`);
+      const cards = el('div', { className: 'receipt-preview-cards', tabIndex: 0, 'aria-label': '영수증 미리보기 목록' },
+        images.map((image) => el('figure', { className: 'receipt-preview-card' },
+          el('img', { src: `data:image/png;base64,${image.png_base64}`, alt: `${image.label} 미리보기` }), el('figcaption', {}, image.label))));
+      const dialog = el('dialog', { className: 'receipt-preview-dialog', 'aria-labelledby': 'receipt-preview-title' },
+        title, el('p', { className: 'info' }, `${o.name} · ${o.order_number} · 저장한 양식 기준`), cards,
+        el('div', { className: 'receipt-preview-actions' },
+          button('닫기', () => dialog.close()),
+          button('영수증 재출력', () => { dialog.close(); reprint(printButton); }, { variant: 'primary' })));
+      dialog.addEventListener('close', () => { dialog.remove(); trigger.focus({ preventScroll: true }); });
+      document.body.append(dialog);
+      dialog.showModal();
+      title.focus({ preventScroll: true });
+    } catch (error) {
+      announce(actionMessage, error.message, { error: true });
+    } finally {
+      trigger.disabled = false;
+    }
+  }
+
+  async function resetProcessing() {
+    const ok = await confirmAction({
+      title: '처리 기록 초기화',
+      detail: '모든 주문의 수령확인·처리시간·수령 상태와 휴대폰 처리 기록을 지워요. 주문 목록은 유지되고 data.xlsx.bak 백업이 남아요.',
+      confirmLabel: '기록 초기화',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const result = await api.post('/orders/reset-processing');
+      announce(resetStatus, `수령 표시 ${result.receipts}건, 처리 기록 ${result.operations}건을 비웠어요.`);
+      view.selected = null;
+      await load();
+    } catch (error) {
+      announce(resetStatus, error.message, { error: true });
+    }
+  }
+
+  const offOrders = store.subscribe((_state, area) => { if (area === 'ordersChanged') load(); });
+  cleanup = [() => clearTimeout(debounce), offOrders, header.destroy];
+  load();
 }
 
 export function unmount() {
-  header?.destroy();
-  header = null;
+  for (const stop of cleanup) stop();
+  cleanup = [];
 }
