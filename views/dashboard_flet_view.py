@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import partial
 import asyncio
 import base64
 import logging
@@ -21,7 +20,11 @@ import threading
 
 logger = logging.getLogger(__name__)
 
-from main import Application
+from backend.composition import (
+    create_phone_link_service,
+    create_runtime_app_factory,
+    create_runtime_manager,
+)
 from models.order_model import Order
 from project_paths import (
     copy_data_file_to_managed_location,
@@ -601,13 +604,6 @@ def compute_print_button_disabled(
 ) -> bool:
     """출력 대상 유무와 진행 상태에 따라 버튼 비활성화 여부를 계산한다."""
     return blocked or print_in_progress or not has_target
-
-
-def create_dashboard_runtime_manager(*, camera_index: int = 0) -> TicketRuntimeManager:
-    """대시보드 전용 런타임은 별도 Tk 주문창 없이 실행한다."""
-    return TicketRuntimeManager(
-        app_factory=partial(Application, show_order_window=False, camera_index=camera_index),
-    )
 
 
 def request_witchform_login_page(runtime_manager: TicketRuntimeManager) -> bool:
@@ -2475,7 +2471,7 @@ class DashboardFletView:
         settings = ReceiptSettingsStore(".runtime/receipt_settings.json").load()
         # 주입된 매니저(테스트 스텁)면 시작 시 카메라 기반 실제 Application 팩토리로 덮어쓰지 않는다.
         self._runtime_manager_provided = runtime_manager is not None
-        self._runtime_manager = runtime_manager or create_dashboard_runtime_manager(
+        self._runtime_manager = runtime_manager or create_runtime_manager(
             camera_index=settings.camera_index,
         )
         # UIA E2E 등에서 창 식별용으로 제목을 바꿀 수 있다(기본값은 기존과 동일).
@@ -2529,10 +2525,7 @@ class DashboardFletView:
         current_state = {"value": "IDLE"}
         data_file_state = {"path": ensure_managed_data_file()}
         excel_service = ExcelService(str(data_file_state["path"]))
-        excel_service.ensure_seat_column()
-        excel_service.ensure_receipt_column()
-        excel_service.ensure_order_status_column()
-        excel_service.ensure_processing_time_column()
+        excel_service.ensure_app_columns()
         settings_store = ReceiptSettingsStore(str(resolve_project_path(".runtime/receipt_settings.json")))
         scan_success_count_store = ScanSuccessSoundStateStore()
         scan_success_sound_service = ScanSuccessSoundService(state_store=scan_success_count_store)
@@ -2753,9 +2746,7 @@ class DashboardFletView:
             key="dashboard_network_refresh_button",
             style=_net_btn_style,
         )
-        phone_link_service = self._phone_link_service or PhoneLinkService(
-            scan_handler=self._runtime_manager.process_phone_qr
-        )
+        phone_link_service = self._phone_link_service or create_phone_link_service(self._runtime_manager)
 
         def _nav_tab_button(label: str, icon, key: str) -> ft.TextButton:
             """사이드바 탭 버튼 — 아이콘 + 라벨 + 활성 시 우측 teal 점 (OD .rail button)."""
@@ -3750,10 +3741,7 @@ class DashboardFletView:
 
                 imported_path = copy_data_file_to_managed_location(source_path)
                 data_file_state["path"] = imported_path
-                excel_service.ensure_seat_column()
-                excel_service.ensure_receipt_column()
-                excel_service.ensure_order_status_column()
-                excel_service.ensure_processing_time_column()
+                excel_service.ensure_app_columns()
 
                 # 이전 파일의 처리완료 상태를 새 파일에 복원
                 restored_count = excel_service.bulk_restore_received_status(received_snapshot)
@@ -3886,9 +3874,7 @@ class DashboardFletView:
             # 시작 시 현재 선택된 카메라 인덱스로 app_factory 갱신
             if not self._runtime_manager_provided:
                 selected_cam = int(camera_dropdown.value or "0")
-                self._runtime_manager._app_factory = partial(
-                    Application, show_order_window=False, camera_index=selected_cam,
-                )
+                self._runtime_manager._app_factory = create_runtime_app_factory(selected_cam)
             dispatch_runtime_status_refresh(
                 "STARTING",
                 "티켓 확인 시작 중",

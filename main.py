@@ -90,10 +90,7 @@ class Application:
         self._show_order_window = bool(show_order_window)
 
         self._excel_service = ExcelService(str(ensure_managed_data_file()))
-        self._excel_service.ensure_seat_column()
-        self._excel_service.ensure_receipt_column()
-        self._excel_service.ensure_order_status_column()
-        self._excel_service.ensure_processing_time_column()
+        self._excel_service.ensure_app_columns()
         self._browser_service = BrowserService(require_login_each_run=True)
         self._api_service = ApiService()
 
