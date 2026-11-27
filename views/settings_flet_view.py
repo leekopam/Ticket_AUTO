@@ -58,6 +58,7 @@ from services.receipt_layout_tools import (
 from services.receipt_print_pipeline import (
     print_test_receipt,
     render_layout_preview_base64,
+    preview_sample_order,
     render_receipt_preview_base64,
 )
 from services.receipt_settings_store import ReceiptSettingsStore
@@ -746,13 +747,7 @@ def resolve_canvas_viewport_max_height(window_height: float | None) -> int:
 
 def _preview_dummy_order() -> Order:
     """편집기 미리보기에 쓰는 가상 주문(테스트 미리보기·불러오기 미리보기 공용)."""
-    return Order(
-        order_number="TEST-ORDER-01",
-        name="테스트 사용자",
-        phone="010-2007-0831",
-        seat="A-466\nB-467",
-        goods=["티켓 상품 x2", "일반 상품 x1"],
-    )
+    return preview_sample_order()
 
 
 def _coerce_int(value: str, default: int, minimum: int = 0) -> int:

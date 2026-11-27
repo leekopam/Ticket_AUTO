@@ -173,16 +173,20 @@ def _re_render(context: dict[str, object], settings: ReceiptSettings) -> Rendere
     return _render_receipt_for_template(settings.template_path, context, settings)
 
 
-def print_test_receipt(
-    settings: ReceiptSettings,
-    printer_service: PrinterBackend | None = None,
-) -> None:
-    """템플릿 테스트를 위해 가상의 주문(dummy order)을 렌더링하고 인쇄합니다."""
-    dummy_order = Order(
+def preview_sample_order() -> Order:
+    """양식 미리보기·테스트 출력에 쓰는 가상 주문(편집 화면 공용)."""
+    return Order(
         order_number="TEST-ORDER-01",
         name="테스트 사용자",
         phone="010-2007-0831",
         seat="A-466\nB-467",
         goods=["티켓 상품 x2", "일반 상품 x1"],
     )
-    print_order_receipt(dummy_order, settings, printer_service=printer_service)
+
+
+def print_test_receipt(
+    settings: ReceiptSettings,
+    printer_service: PrinterBackend | None = None,
+) -> None:
+    """템플릿 테스트를 위해 가상의 주문(dummy order)을 렌더링하고 인쇄합니다."""
+    print_order_receipt(preview_sample_order(), settings, printer_service=printer_service)
