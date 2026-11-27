@@ -2715,7 +2715,10 @@ class DashboardFletView:
             key="dashboard_network_refresh_button",
             style=_net_btn_style,
         )
-        phone_link_service = self._phone_link_service or create_phone_link_service(self._runtime_manager)
+        phone_link_service = self._phone_link_service or create_phone_link_service(
+            self._runtime_manager,
+            ticket_names_provider=lambda: list(settings_store.load().ticket_product_names or []),
+        )
 
         def _nav_tab_button(label: str, icon, key: str) -> ft.TextButton:
             """사이드바 탭 버튼 — 아이콘 + 라벨 + 활성 시 우측 teal 점 (OD .rail button)."""

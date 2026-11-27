@@ -327,6 +327,24 @@ def test_orders_since_returns_changed_flag(env):
     assert second["changed"] is False
 
 
+def test_orders_list_adds_general_goods_without_ticket_items(tmp_path: Path):
+    """v1 추가 필드: PC 입장권 분류를 뺀 상품 목록(휴대폰 상품 수량 화면용). 기존 goods는 그대로."""
+    data = tmp_path / "data.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["주문번호", "주문자명", "[상품1] 일반 입장권", "[상품2] 키링"])
+    ws.append(["ORDER-1", "홍길동", 1, 2])
+    wb.save(data)
+    pairing = PairingService(str(tmp_path / "devices.json"))
+    client = TestClient(create_api_v1_app(ExcelService(str(data)), pairing, ticket_names_provider=lambda: ["일반 입장권"]))
+    token = _pair_device({"pairing": pairing, "client": client})
+
+    order = client.get("/v1/orders", headers=_auth(token)).json()["orders"][0]
+
+    assert order["goods"] == ["일반 입장권 x1", "키링 x2"]
+    assert order["general_goods"] == ["키링 x2"]
+
+
 def test_scan_saturated_slots_rejected(tmp_path: Path):
     """동시 스캔이 상한에 닿으면 새 요청은 429로 거절되고 풀리면 다시 받는다."""
     import threading

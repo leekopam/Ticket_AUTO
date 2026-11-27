@@ -50,8 +50,10 @@ class PhoneLinkService:
         scan_handler: Callable[[str], dict[str, str]] | None = None,
         token_store_path: str | None = None,
         cert_dir: str | None = None,
+        ticket_names_provider: Callable[[], list[str]] | None = None,
     ):
         self._port = port
+        self._ticket_names_provider = ticket_names_provider
         self._data_path = data_path
         self._scan_handler = scan_handler
         self._cert_dir = cert_dir
@@ -83,6 +85,7 @@ class PhoneLinkService:
                 pairing=self._pairing,
                 scan_handler=self._scan_handler,
                 cert_dir=self._cert_dir,
+                ticket_names_provider=self._ticket_names_provider,
             )
 
             server.start()

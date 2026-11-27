@@ -110,7 +110,9 @@ def main() -> int:
 
     settings_store = ReceiptSettingsStore(str(resolve_project_path(".runtime/receipt_settings.json")))
     runtime_manager = create_runtime_manager(camera_index=settings_store.load().camera_index)
-    phone_link = create_phone_link_service(runtime_manager)
+    phone_link = create_phone_link_service(
+        runtime_manager, ticket_names_provider=lambda: list(settings_store.load().ticket_product_names or [])
+    )
     current_excel = CurrentExcel()
     hub = EventHub()
     frames = FrameBroadcaster()

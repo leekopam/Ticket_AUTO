@@ -22,6 +22,9 @@ def create_runtime_manager(*, camera_index: int = 0) -> TicketRuntimeManager:
     return TicketRuntimeManager(app_factory=create_runtime_app_factory(camera_index))
 
 
-def create_phone_link_service(runtime_manager: TicketRuntimeManager) -> PhoneLinkService:
+def create_phone_link_service(
+    runtime_manager: TicketRuntimeManager,
+    ticket_names_provider: Callable[[], list[str]] | None = None,
+) -> PhoneLinkService:
     """휴대폰에서 보낸 QR을 PC 런타임으로 처리하는 LAN 연결 서비스."""
-    return PhoneLinkService(scan_handler=runtime_manager.process_phone_qr)
+    return PhoneLinkService(scan_handler=runtime_manager.process_phone_qr, ticket_names_provider=ticket_names_provider)
