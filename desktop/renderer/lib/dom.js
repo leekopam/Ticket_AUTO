@@ -9,7 +9,7 @@ export function el(tag, props = {}, ...children) {
     else if (key.startsWith('aria-') || key === 'role' || key === 'for') node.setAttribute(key, value === true ? '' : String(value));
     else node[key] = value;
   }
-  for (const child of children.flat()) {
+  for (const child of children.flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
     node.append(child instanceof Node ? child : document.createTextNode(String(child)));
   }

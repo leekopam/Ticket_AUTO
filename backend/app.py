@@ -21,11 +21,15 @@ from backend.local_api import create_local_api_app
 from backend.logging_setup import setup_file_logging
 from backend.orders_api import create_orders_router
 from backend.process_job import join_kill_on_close_job
+from backend.settings_api import create_settings_router
 from backend.setup_api import create_setup_router
 from project_paths import ensure_managed_data_file, resolve_project_path
 from services.excel_service import ExcelService
 from services.internet_quality_service import InternetQualityMonitor
 from services.receipt_settings_store import ReceiptSettingsStore
+from services.scan_success_sound_service import ScanSuccessSoundService
+from services.ticket_debug_settings_store import TicketDebugSettingsStore
+from services.windows_audio_service import WindowsAudioService
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +134,13 @@ def main() -> int:
                 device_lookup=phone_link.device_for_device_id,
                 runtime_state=lambda: runtime_manager.state,
                 hub=hub,
+            ),
+            create_settings_router(
+                settings_store=settings_store,
+                debug_store=TicketDebugSettingsStore(),
+                sound_service=ScanSuccessSoundService(),
+                audio_player=WindowsAudioService(),
+                publish=hub.publish,
             ),
             create_setup_router(
                 phone_link=phone_link,
