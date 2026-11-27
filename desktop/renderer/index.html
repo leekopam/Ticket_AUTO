@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src http://127.0.0.1:* ws://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Ticket_AUTO</title>
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/components.css">
+<link rel="stylesheet" href="styles/desktop.css">
+<link rel="stylesheet" href="styles/desktop-templates.css">
+<link rel="stylesheet" href="styles/ticket.css">
+<link rel="stylesheet" href="styles/ticket-tools.css">
+<link rel="stylesheet" href="styles/linear-preview.css">
+<link rel="stylesheet" href="styles/device-network.css">
+<link rel="stylesheet" href="styles/receipt-editor.css">
+<link rel="stylesheet" href="styles/page-scroll.css">
+<link rel="stylesheet" href="styles/app-shell.css">
+<script type="module" src="app.js"></script>
+</head>
+<body class="platform-desktop" data-template="linear" data-view="scan">
+<div class="work-shell">
+  <nav aria-label="주요 화면" class="work-nav">
+    <div class="brand-mark">Ticket_AUTO</div>
+    <a href="#scan" data-nav="scan">티켓 확인</a>
+    <a href="#orders" data-nav="orders">주문 검색</a>
+    <a href="#receipt" data-nav="receipt">영수증 편집</a>
+    <a href="#setup" data-nav="setup">연결</a>
+    <a href="#settings" data-nav="settings">설정</a>
+  </nav>
+  <div class="work-area" id="screen-root" aria-live="polite"></div>
+</div>
+<div class="backend-overlay" id="backend-overlay" role="alertdialog" aria-modal="true" aria-labelledby="backend-overlay-title" hidden>
+  <div class="backend-overlay-card">
+    <h2 id="backend-overlay-title">백엔드 준비 중</h2>
+    <p id="backend-overlay-message" role="status">카메라·명단 처리 프로그램을 시작하고 있어요.</p>
+    <button class="btn primary" id="backend-retry" type="button" hidden>다시 시작</button>
+  </div>
+</div>
+</body>
+</html>

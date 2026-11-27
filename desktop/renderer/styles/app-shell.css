@@ -1,0 +1,11 @@
+/* 앱 전용: 시안에 없던 백엔드 준비·실패 안내 오버레이 */
+.backend-overlay { position:fixed; inset:0; display:grid; place-items:center; background:var(--c-overlay); z-index:100; }
+.backend-overlay[hidden] { display:none; }
+.backend-overlay-card { width:min(420px, calc(100vw - 32px)); padding:24px; border-radius:8px; background:var(--c-surface); box-shadow:var(--shadow-2); display:grid; gap:12px; }
+.backend-overlay-card h2 { margin:0; font-size:18px; color:var(--c-text-1); }
+.backend-overlay-card p { margin:0; color:var(--c-text-2); line-height:1.5; }
+.backend-overlay-card .btn { justify-self:start; }
+/* 운영 배지: 운영 중만 성공색, 대기·중지는 중립, 오류·연결 끊김은 위험색 */
+.operation[data-state]:not([data-state=RUNNING]) { color:var(--c-text-2); background:var(--c-bg); }
+.operation[data-state=RECOVERING],.operation[data-state=STARTING],.operation[data-state=STOPPING] { color:var(--c-warning-tint-text); background:var(--c-warning-tint); }
+.operation[data-state=ERROR],.operation[data-state=OFFLINE] { color:var(--c-danger-tint-text); background:var(--c-danger-tint); }

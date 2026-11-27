@@ -1,0 +1,62 @@
+/* 수치는 원본 앱 실측값이 아니라 재사용 템플릿의 배치 토큰이다. 색은 기존 팔레트를 따른다. */
+.platform-desktop[data-template] { --pc-nav: 216px; --pc-detail: 300px; --pc-gap: 28px; --pc-pad: 32px; --pc-radius: 14px; --pc-title: 32px; }
+.pc-shell { display: grid; grid-template: "nav top top" auto "nav main aside" 1fr / var(--pc-nav) minmax(0,1fr) var(--pc-detail); min-height: 100vh; }
+.pc-top { grid-area: top; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--stack-m); padding: var(--stack-m) var(--pc-pad); border-bottom: 1px solid var(--c-line); }
+.pc-brand { font-size: var(--fs-sub); color: var(--c-text-2); font-weight: 600; }
+.pc-nav { grid-area: nav; padding: var(--pc-pad) var(--stack-m); background: var(--c-surface); border-right: 1px solid var(--c-line); }
+.pc-nav a { display: flex; align-items: center; min-height: 44px; padding: var(--stack-m); border-radius: var(--pc-radius); }
+.pc-nav a[aria-current="page"] { color: var(--c-brand-tint-text); background: var(--c-brand-tint); font-weight: 600; }
+.pc-main { grid-area: main; min-width: 0; padding: var(--pc-pad); }
+.pc-heading { margin-bottom: var(--pc-gap); }
+.pc-heading .title { font-size: var(--pc-title); }
+.pc-content { display: grid; gap: var(--pc-gap); }
+.pc-paper { min-width: 0; background: var(--c-surface); padding: var(--pc-pad); border-radius: var(--pc-radius); display: flex; flex-direction: column; gap: var(--stack-m); }
+.pc-aside { grid-area: aside; min-width: 0; padding: var(--pc-pad) var(--stack-l); border-left: 1px solid var(--c-line); display: flex; flex-direction: column; gap: var(--stack-m); }
+.pc-list { display: flex; flex-direction: column; }
+.pc-item { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; text-align: left; min-height: 56px; padding: var(--stack-m); gap: var(--stack-m); border-bottom: 1px solid var(--c-line); }
+.pc-item[aria-selected="true"] { background: var(--c-brand-tint); color: var(--c-brand-tint-text); box-shadow: inset 3px 0 var(--c-brand); }
+.pc-item small { display: block; color: inherit; font-size: var(--fs-sub); }
+.pc-empty { padding: var(--stack-l); color: var(--c-text-2); }
+.pc-skip { position: absolute; top: -80px; left: 12px; z-index: 10; padding: var(--stack-m); background: var(--c-surface); }
+.pc-skip:focus { top: 8px; }
+.pc-content [hidden], .pc-aside [hidden] { display: none !important; }
+.pc-result { border-left: 3px solid var(--c-brand); padding: var(--stack-m); background: var(--c-brand-tint); color: var(--c-brand-tint-text); }
+.pc-preview { min-height: 220px; border: 1px solid var(--c-line); display: grid; place-content: center; padding: var(--stack-l); }
+[data-template="craft"] .pc-content { grid-template-columns: minmax(0,1fr); max-width: 900px; margin: 0 auto; }
+[data-template="craft"] .pc-paper { box-shadow: 0 4px 16px var(--c-line); }
+[data-template="craft"] .pc-aside { margin: var(--stack-l) var(--stack-m); border: 0; background: var(--c-surface); border-radius: var(--pc-radius); }
+.platform-desktop[data-template="things"] { --pc-nav: 200px; --pc-pad: 28px; --pc-radius: 8px; --pc-title: 30px; background: var(--c-surface); }
+[data-template="things"] .pc-shell { grid-template-areas: "nav top top" "nav main aside"; }
+[data-template="things"] .pc-top { border: 0; }
+[data-template="things"] .pc-nav { background: var(--c-bg); }
+[data-template="things"] .pc-paper { padding: 0; border-radius: 0; }
+[data-template="things"] .pc-item { border-bottom: 0; min-height: 64px; border-radius: var(--pc-radius); }
+.platform-desktop[data-template="linear"] { --pc-nav: 184px; --pc-pad: 20px; --pc-gap: 16px; --pc-radius: 4px; --pc-title: 24px; }
+[data-template="linear"] .pc-shell { grid-template-areas: "top top top" "nav main aside"; }
+[data-template="linear"] .pc-nav { padding-top: var(--stack-m); background: var(--c-bg); }
+[data-template="linear"] .pc-paper { padding: var(--stack-m); border: 1px solid var(--c-line); }
+[data-template="linear"] .pc-item { min-height: 48px; }
+.platform-desktop[data-template="studio"] { --pc-nav: 112px; --pc-detail: 280px; --pc-pad: 20px; --pc-gap: 16px; --pc-radius: 2px; --pc-title: 24px; }
+[data-template="studio"] .pc-shell { grid-template-areas: "top top top" "nav main aside"; }
+[data-template="studio"] .pc-main { background: var(--c-bg); }
+[data-template="studio"] .pc-paper { border: 1px solid var(--c-line); }
+[data-template="studio"] .pc-aside { background: var(--c-surface); }
+/* Apple 공식 치수가 아닌 HTML 시작값이다. 불투명 콘텐츠층과 기능층을 구별한다. */
+.platform-desktop[data-template="apple"] { --pc-nav: 240px; --pc-detail: 300px; --pc-pad: 24px; --pc-gap: 20px; --pc-radius: 8px; --pc-title: 22px; --h-btn: 44px; --h-btn-s: 44px; --fs-body: 15px; --fs-strong: 15px; --fs-sub: 13px; --r-m: 8px; font-family: system-ui, sans-serif; font-size: 15px; background: var(--c-surface); }
+[data-template="apple"] .pc-top { background: var(--c-bg); }
+[data-template="apple"] .pc-nav { background: var(--c-bg); }
+[data-template="apple"] .pc-heading .eyebrow { display: none; }
+[data-template="apple"] .pc-paper { padding: 0; border-radius: 0; box-shadow: none; }
+[data-template="apple"] .pc-paper > .btn:not(.full) { align-self: flex-start; }
+[data-template="apple"] .pc-item { min-height: 44px; border-radius: var(--pc-radius); }
+[data-template="apple"] .pc-aside { background: var(--c-bg); }
+@media (max-width: 1100px) {
+  .pc-shell, [data-template] .pc-shell { grid-template: "top top" auto "nav main" 1fr "nav aside" auto / var(--pc-nav) minmax(0,1fr); }
+  .pc-aside { border-left: 0; border-top: 1px solid var(--c-line); }
+}
+@media (max-width: 700px) {
+  .pc-shell, [data-template] .pc-shell { display: flex; flex-direction: column; }
+  .pc-nav { display: flex; flex-wrap: wrap; padding: var(--stack-m); border-right: 0; border-bottom: 1px solid var(--c-line); }
+  .pc-main, .pc-top, .pc-aside { padding: var(--stack-l); }
+}
+@media (prefers-reduced-motion: no-preference) { .pc-item { transition: background-color 120ms ease; } }

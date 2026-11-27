@@ -1,0 +1,210 @@
+/* 선택한 D 시안에만 적용한다. */
+.platform-desktop[data-template=linear] .order-contact { grid-column:1; grid-row:4; font-size:var(--fs-body); color:var(--c-text-2); }
+.platform-desktop[data-template=linear][data-view=scan] .purchase-items { padding:0 0 0 20px; background:transparent; border-left:1px solid var(--c-line); border-radius:0; }
+.platform-desktop[data-template=linear][data-view=scan] .purchase-items .goods-line { display:flex; justify-content:space-between; gap:16px; }
+.platform-desktop[data-template=linear][data-view=scan] .purchase-items .goods-line strong { color:var(--c-brand-text); background:var(--c-brand-tint); border-radius:4px; padding:4px 12px; font-size:var(--fs-h2); white-space:nowrap; }
+.platform-desktop[data-template=linear][data-view=scan] .purchase-items .goods-line span { font-weight:600; }
+.platform-mobile[data-template=linear][data-view=goods] .metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:16px 0; }
+.platform-mobile[data-template=linear] .order-contact { margin-top:8px; color:var(--c-text-2); }
+[data-template=linear] .goods-table .goods-line { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+.operation-bar { display:flex; justify-content:space-between; align-items:center; gap:24px; padding:16px 28px; border-bottom:1px solid var(--c-line); }
+.excel-control { min-width:0; flex:1; }
+.excel-control label { display:block; font-weight:600; margin-bottom:8px; }
+.excel-control input { max-width:100%; }
+.excel-picker { display:flex; align-items:center; gap:12px; }
+#excel-filename { overflow-wrap:anywhere; min-width:0; }
+.excel-control p,.operation-controls p { font-size:var(--fs-body); color:var(--c-text-2); margin:8px 0; }
+.operation-controls { flex-shrink:0; }
+.network-monitor { display:grid; gap:20px; margin-bottom:24px; }
+.network-section { border-bottom:1px solid var(--c-line); padding:16px 0; }
+.network-section>.section-head { margin-bottom:16px; }
+.network-summary { display:flex; align-items:center; gap:16px; margin-bottom:16px; }
+.network-status { display:inline-flex; align-items:center; gap:8px; white-space:nowrap; font-weight:600; }
+.network-status::before { content:''; width:8px; height:8px; border-radius:50%; background:var(--c-text-2); }
+.network-status.is-online::before { background:var(--c-success); }
+.network-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; margin-bottom:16px; }
+.network-metrics>div { display:flex; flex-direction:column; gap:8px; }
+.network-metrics strong { font-size:var(--fs-h2); }
+.device-row { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:16px 0; border-top:1px solid var(--c-line); }
+.platform-desktop[data-template=linear][data-view=setup] .network-monitor { grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 32px; }
+.platform-desktop[data-template=linear][data-view=setup] .network-monitor>.info,.platform-desktop[data-template=linear][data-view=setup] .network-monitor>.network-section:nth-child(2) { grid-column:1/-1; }
+.platform-desktop[data-template=linear][data-view=setup] .setup-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.platform-desktop[data-template=linear][data-view=setup] .setup-step:last-child { grid-column:auto; }
+@media(max-width:1000px) {
+ .platform-desktop[data-template=linear][data-view=setup] .network-monitor,.platform-desktop[data-template=linear][data-view=setup] .setup-grid { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:760px) { .operation-bar { flex-direction:column; align-items:stretch; padding:16px 20px; } }
+.platform-mobile[data-template=linear][data-view=goods] .metric { align-items:center; text-align:center; gap:8px; }
+.platform-desktop[data-template=linear][data-view=scan] .list-workspace { grid-template-rows:auto auto; align-content:start; }
+.platform-desktop[data-template=linear][data-view=scan] .list-workspace .result-panel { min-height:320px; overflow:visible; align-content:start; }
+.platform-desktop[data-template=linear][data-view=scan] .work-content { grid-template-columns:300px minmax(0,1fr); }
+.platform-desktop[data-template=linear][data-view=scan] .result-top { justify-content:flex-end; }
+.platform-desktop[data-template=linear][data-view=scan] .purchase-items { grid-column:2; grid-row:2; min-width:0; }
+.purchase-items h3 { margin:0 0 8px; font-size:var(--fs-body); font-weight:600; }
+.platform-desktop[data-template=linear] .purchase-items .goods-lines { display:block; }
+.platform-desktop[data-template=linear] .purchase-items .goods-line { padding:8px 0; }
+.platform-mobile[data-template=linear][data-view=scan] .result-panel { order:0; }
+@media(max-width:1000px) {
+ .platform-desktop[data-template=linear][data-view=scan] .work-content { grid-template-columns:260px minmax(0,1fr); }
+ .platform-desktop[data-template=linear][data-view=scan] .work-aside .metrics { flex-direction:column; }
+}
+@media(max-width:760px) {
+ .platform-desktop[data-template=linear][data-view=scan] .work-content { grid-template-columns:minmax(0,1fr); }
+}
+
+.platform-desktop[data-view=scan] .operation-bar { gap:var(--stack-l); align-items:center; }
+.roster-heading { display:flex; align-items:baseline; gap:var(--block-gap); margin-bottom:var(--stack-s); }
+.roster-file { display:flex; flex-direction:column; flex:1; gap:var(--stack-s); min-width:0; }
+.roster-file #excel-filename { font-weight:600; overflow-wrap:anywhere; }
+.platform-desktop[data-view=scan] .excel-picker { padding:var(--block-gap) var(--stack-m); border:1px solid var(--c-line-strong); border-radius:var(--r-m); background:var(--c-surface); }
+.platform-desktop[data-view=scan] .excel-control #file-note { margin:var(--stack-s) 0 0; font-size:var(--fs-sub); }
+.platform-desktop[data-view=scan] .operation-controls { display:flex; align-items:center; gap:var(--stack-m); }
+#operation-mode { font-size:var(--fs-sub); color:var(--c-text-2); white-space:nowrap; }
+@media(max-width:1100px) { .platform-desktop[data-view=scan] .operation-controls { flex-direction:column; align-items:stretch; gap:var(--stack-s); } }
+
+#start-operation[hidden],#change-roster[hidden] { display:none; }
+
+.platform-desktop[data-template=linear][data-view=orders] .order-goods-summary { display:flex; flex-direction:column; align-items:stretch; gap:var(--stack-m); padding:var(--stack-m); }
+.order-goods-heading { display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--stack-s) var(--stack-m); }
+.order-goods-counts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13em),1fr)); gap:var(--stack-s); margin:0; }
+.order-goods-counts>div { display:flex; flex-direction:column; justify-content:space-between; gap:var(--stack-s); min-width:0; padding:var(--stack-s); background:var(--c-bg); border:1px solid var(--c-line); border-radius:var(--r-m); }
+.order-goods-counts dt { color:var(--c-text-2); overflow-wrap:anywhere; }
+.order-goods-counts dd { display:flex; align-items:baseline; justify-content:flex-end; gap:var(--stack-s); margin:0; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.order-goods-counts strong { font-size:var(--fs-h2); }
+.pc-paper.order-goods-summary>p { margin:0; }
+@media(min-width:1200px) {
+ .platform-desktop[data-template=linear][data-view=orders] .work-content { grid-template-columns:minmax(360px,.9fr) minmax(0,1.1fr); align-items:start; }
+}
+@media(min-width:1200px) and (max-width:1599px) {
+ .platform-desktop[data-template=linear][data-view=orders] .order-layout { grid-template-columns:minmax(0,1fr); }
+}
+
+.platform-desktop[data-template=linear][data-view=orders] .order-row { flex-wrap:wrap; }
+.platform-desktop[data-template=linear][data-view=orders] .order-row>span:first-child { min-width:0; max-width:100%; flex-wrap:wrap; gap:8px 16px; }
+.platform-desktop[data-template=linear][data-view=orders] .order-row .row-name { flex-shrink:0; max-width:100%; overflow-wrap:anywhere; }
+.platform-desktop[data-template=linear][data-view=orders] .order-row .row-meta { min-width:0; margin:0; }
+.platform-desktop[data-template=linear][data-view=orders] .goods-lines { flex-wrap:wrap; }
+.platform-desktop[data-template=linear][data-view=orders] .goods-lines .goods-line { flex:1 1 10em; min-width:0; }
+.platform-desktop[data-template=linear][data-view=orders] .goods-lines .goods-line strong { flex-shrink:0; white-space:nowrap; }
+
+.platform-desktop[data-template=linear][data-view=scan] .work-header { flex-wrap:wrap; }
+.platform-desktop[data-template=linear][data-view=scan] .work-tools { flex-wrap:wrap; justify-content:flex-end; max-width:100%; }
+.header-camera { display:flex; align-items:center; gap:8px; min-width:0; max-width:100%; }
+.header-camera label { flex-shrink:0; }
+.header-camera .input { width:auto; min-width:0; max-width:100%; flex:1; padding:8px 12px; color:var(--c-text-1); background:var(--c-surface); border:1px solid var(--c-line); border-radius:var(--r-m); }
+
+[data-template=linear] #order-list { max-height:min(36vh,22rem); overflow:auto; scrollbar-gutter:stable; }
+.platform-mobile[data-template=linear] .goods-lines { flex-direction:column; gap:var(--stack-s); }
+[data-template=linear] .goods-lines .goods-line>span { min-width:0; overflow-wrap:anywhere; }
+[data-template=linear] .goods-lines .goods-line>strong { flex-shrink:0; white-space:nowrap; }
+.platform-mobile[data-template=linear] .goods-table .goods-line>:first-child { min-width:0; overflow-wrap:anywhere; }
+.platform-mobile[data-template=linear] .goods-table .goods-line>:last-child { white-space:nowrap; }
+
+.platform-mobile[data-template=linear][data-view=orders] .result-panel .goods-lines { max-height:22vh; overflow:auto; scrollbar-gutter:stable; }
+
+.platform-mobile[data-template=linear] .goods-table .goods-line { grid-template-columns:minmax(0,1fr) max-content; }
+
+[data-template=linear] #order-list { overscroll-behavior-y:contain; }
+.platform-mobile[data-template=linear][data-view=orders] .result-panel .goods-lines { overscroll-behavior-y:contain; }
+
+[data-template=linear][data-view=scan] .scan-result>.result-top { grid-column:1/-1; }
+.scan-identity { display:flex; flex-direction:column; align-items:stretch; gap:var(--stack-s); min-width:0; }
+.scan-identity .order-id,.scan-identity .order-contact { margin:0; overflow-wrap:anywhere; }
+.scan-identity .status-note { overflow-wrap:anywhere; }
+[data-template=linear][data-view=scan] .purchase-items .goods-lines { max-height:clamp(10em,28vh,16em); overflow:auto; overscroll-behavior-y:contain; scrollbar-gutter:stable; }
+.platform-mobile[data-template=linear][data-view=scan] .scan-result>.purchase-items { margin-top:var(--stack-m); }
+.demo-roster { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--stack-s); margin-bottom:var(--stack-m); }
+.demo-roster>a { display:inline-flex; align-items:center; min-height:44px; color:var(--c-brand-text); }
+@media(max-width:1100px) {
+ .platform-desktop[data-template=linear][data-view=scan] .scan-result { grid-template-columns:minmax(0,1fr); }
+ .platform-desktop[data-template=linear][data-view=scan] .scan-result>.purchase-items { grid-column:1; grid-row:auto; padding:var(--stack-m) 0 0; border-left:0; border-top:1px solid var(--c-line); }
+}
+
+.platform-desktop[data-template=linear][data-view=scan] .purchase-items .goods-line[hidden] { display:none; }
+
+[data-template=linear] .result-actions:empty { display:none; }
+.scan-identity { align-self:start; }
+.scan-identity>.action-message:empty { position:absolute; }
+
+.field-tools,.work-history { margin-block:16px; padding:16px; border:1px solid var(--c-line); border-radius:4px; }
+.field-tools summary { cursor:pointer; font-weight:600; }
+.field-tools>div,.field-tools label { display:grid; gap:12px; padding-block:8px; }
+.field-tools a { text-decoration:underline; }
+.work-history h3 { margin:0; font-size:var(--fs-body); }
+.work-history dl { display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px; }
+.work-history dd { margin:0; overflow-wrap:anywhere; }
+.work-history dt { color:var(--c-text-2); }
+#reset-log-dialog {max-width:min(420px,90vw);padding:24px;border:1px solid var(--c-line);}
+#reset-log-dialog form {display:flex;justify-content:flex-end;gap:12px;margin-top:20px;}
+/* 실제 앱 대응: 런타임 이벤트·영수증 미리보기·취소된 주문 */
+/* 이벤트 문구 길이가 머리글 높이·도구 줄바꿈을 바꾸지 않도록 한 줄로 고정한다. 전체 문구는 결과 패널에도 표시된다. */
+.platform-desktop[data-view=scan] .work-header>div:first-child { flex:1 1 0; min-width:0; }
+.platform-desktop[data-view=scan] .work-header>.work-tools { flex:none; }
+.runtime-line { margin-top:4px; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+body[data-stage=cancelled] .result-panel { border-left-color:var(--c-danger); }
+.receipt-preview-dialog { position:fixed; inset:0; margin:auto; width:min(640px,calc(100vw - 32px)); height:fit-content; max-height:calc(100dvh - 48px); padding:24px; border:1px solid var(--c-line-strong); border-radius:12px; background:var(--c-surface); color:var(--c-text-1); display:none; overflow:hidden; }
+.receipt-preview-dialog[open] { display:grid; grid-template-rows:auto auto minmax(0,1fr) auto auto; gap:16px; }
+.receipt-preview-cards { display:flex; gap:16px; overflow:auto; padding:4px; min-height:0; align-items:flex-start; background:var(--c-bg); border-radius:8px; }
+.receipt-preview-card { flex:0 0 260px; padding:16px; background:#fff; color:#111; border:1px solid var(--c-line); border-radius:4px; display:grid; gap:4px; align-content:start; font-family:"Malgun Gothic",sans-serif; }
+.receipt-preview-card h3 { margin:0 0 8px; font-size:20px; text-align:center; }
+.receipt-preview-card p { margin:0; font-size:16px; overflow-wrap:anywhere; }
+.receipt-preview-actions { display:flex; flex-wrap:wrap; gap:12px; justify-content:flex-end; }
+/* 처리 결과 높이 고정: 상태·문구·버튼 수가 바뀌어도 아래 주문 목록이 움직이지 않게 하고 넘치는 내용은 결과 안에서 스크롤한다. */
+.platform-desktop[data-template=linear][data-view=scan] .list-workspace .result-panel { height:320px; overflow:auto; overscroll-behavior-y:contain; }
+@media(max-width:1100px) {
+ .platform-desktop[data-template=linear][data-view=scan] .list-workspace .result-panel { height:clamp(320px,45vh,420px); }
+ /* 한 열 배치에서는 결과 패널 하나만 스크롤해 이중 스크롤을 피한다. */
+ .platform-desktop[data-template=linear][data-view=scan] .purchase-items .goods-lines { max-height:none; overflow:visible; }
+}
+/* 초점 값 슬라이더 터치 영역 44px */
+.platform-desktop[data-view=scan] input[type=range] { min-height:44px; }
+
+/* 정보 목록 등 내부 영역 스크롤바는 얇게 표시한다. 페이지 스크롤바 숨김은 page-scroll.css. */
+* { scrollbar-width:thin; scrollbar-color:var(--c-line-strong) transparent; }
+
+/* 티켓 확인 처리 결과 영역은 스크롤바를 숨긴다(높이 고정·휠 스크롤은 유지). */
+[data-template=linear][data-view=scan] .result-panel { scrollbar-width:none; }
+[data-template=linear][data-view=scan] .result-panel::-webkit-scrollbar { display:none; }
+/* 추가 구매 상품 목록만 4px 스크롤바를 남긴다. Chromium은 webkit 규칙, 그 외는 thin 사용. */
+@supports selector(::-webkit-scrollbar) {
+ [data-template=linear][data-view=scan] .purchase-items .goods-lines { scrollbar-width:auto; scrollbar-color:auto; scrollbar-gutter:stable; }
+ [data-template=linear][data-view=scan] .purchase-items .goods-lines::-webkit-scrollbar { width:4px; }
+ [data-template=linear][data-view=scan] .purchase-items .goods-lines::-webkit-scrollbar-thumb { background:var(--c-line-strong); border-radius:2px; }
+ [data-template=linear][data-view=scan] .purchase-items .goods-lines::-webkit-scrollbar-track { background:transparent; }
+}
+
+/* PC 티켓 확인 처리 결과는 고정 영역: 남는 높이를 추가 구매 상품 목록이 채워 그 안에서만 스크롤한다. 글자 200% 등으로 넘칠 때만 패널이 숨은 스크롤바로 스크롤된다. */
+.platform-desktop[data-template=linear][data-view=scan] .list-workspace .result-panel { overflow:auto; grid-template-rows:auto minmax(0,1fr); }
+.platform-desktop[data-template=linear][data-view=scan] .purchase-items:not([hidden]) { display:flex; flex-direction:column; min-height:0; }
+.platform-desktop[data-template=linear][data-view=scan] .purchase-items .goods-lines { flex:1; min-height:0; max-height:none; overflow:auto; }
+@media(max-width:1100px) {
+ /* 한 열 배치: 정보 아래 상품 목록 2줄 이상이 보이도록 높이를 고정한다. */
+ .platform-desktop[data-template=linear][data-view=scan] .list-workspace .result-panel { height:440px; grid-template-rows:auto auto minmax(0,1fr); }
+}
+
+/* 모바일 티켓 확인 처리 결과도 고정 영역: 상태별 문구·버튼 수와 무관하게 높이를 유지하고 남는 높이는 추가 구매 상품 목록이 채운다. */
+.platform-mobile[data-template=linear][data-view=scan] .scan-result { display:grid; grid-template-rows:auto auto minmax(0,1fr); height:520px; overflow:auto; }
+.platform-mobile[data-template=linear][data-view=scan] .scan-result>.purchase-items:not([hidden]) { display:flex; flex-direction:column; min-height:0; }
+.platform-mobile[data-template=linear][data-view=scan] .purchase-items .goods-lines { flex:1; min-height:0; max-height:none; overflow:auto; }
+
+/* 스크롤바와 수량 배지가 붙지 않게: 스크롤바 자리는 미리 확보하고(scrollbar-gutter) 내용 끝에 8px 간격을 둔다. */
+[data-template=linear][data-view=scan] .purchase-items .goods-lines { padding-inline-end:8px; }
+
+/* 모바일 티켓 확인 카메라 영역을 조금 키운다(높이 138→176px, 조준 표시 90×68→116×88px). */
+.platform-mobile[data-template=linear] .camera-feed { min-height:176px; grid-template-columns:116px 1fr; }
+.platform-mobile[data-template=linear] .scan-bracket { width:116px; height:88px; }
+
+/* 모바일 주문 검색 상세의 상품 목록도 수량과 스크롤바가 맞닿지 않게 끝 간격을 둔다. */
+.platform-mobile[data-template=linear][data-view=orders] .result-panel .goods-lines { padding-inline-end:8px; }
+/* 좁은 PC 창에서는 마지막 이벤트(오류 대상 주문번호 포함)가 잘리지 않게 두 줄까지 보이고, 높이는 두 줄로 고정해 상태가 바뀌어도 아래가 밀리지 않게 한다. */
+@media(max-width:1100px) {
+ .runtime-line { white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; min-height:3em; line-height:1.5; }
+}
+
+/* 개편 4: 시연 안내는 머리줄 배지 하나로 표시한다. */
+.demo-badge { display:inline-block; margin-left:8px; padding:2px 8px; border-radius:4px; vertical-align:middle; font-size:var(--fs-caption,12px); font-weight:600; letter-spacing:0; color:var(--c-text-2); background:var(--c-bg); border:1px solid var(--c-line); }
+#roster-kind:empty,#file-note:empty,.receipt-sheet p:empty { display:none; }
+
+/* 개편 8: 모바일 연결 단계 표시 */
+.pair-steps { list-style:decimal; margin:var(--stack-s) 0 var(--stack-m); padding-left:1.4em; display:grid; gap:4px; color:var(--c-text-1); }
+#test-qr-wait { align-self:center; }

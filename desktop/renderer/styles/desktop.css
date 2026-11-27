@@ -1,0 +1,15 @@
+/* 모바일 공통 토큰·부품 위에 PC 배치만 추가한다. */
+body.platform-desktop { --page-x: 24px; --block-gap: 24px; --block-pad: 24px; }
+.desktop-shell { display: grid; grid-template-columns: 200px minmax(0, 1fr); min-height: 100vh; }
+.desktop-nav { padding: var(--stack-l); border-right: 1px solid var(--c-line); background: var(--c-surface); }
+.desktop-nav a { display: block; padding: var(--stack-m); min-height: 44px; }
+.desktop-nav a[aria-current="page"] { background: var(--c-brand-tint); color: var(--c-brand-tint-text); }
+.desktop-main { min-width: 0; }
+.desktop-split { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: var(--block-gap); align-items: start; }
+.desktop-toolbar { display: flex; flex-wrap: wrap; gap: var(--stack-m); align-items: end; }
+.desktop-toolbar > * { min-width: 0; }
+.desktop-table { width: 100%; border-collapse: collapse; text-align: left; }
+.desktop-table th,.desktop-table td { padding: var(--stack-m); border-bottom: 1px solid var(--c-line); }
+.desktop-scroll { max-width: 100%; overflow: auto; }
+.platform-desktop :focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+@media (max-width: 1000px) { .desktop-shell { grid-template-columns: minmax(0, 1fr); } .desktop-nav { border-right: 0; border-bottom: 1px solid var(--c-line); } .desktop-nav a { display: inline-block; } .desktop-split { grid-template-columns: minmax(0, 1fr); } }
