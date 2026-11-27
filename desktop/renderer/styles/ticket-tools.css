@@ -1,0 +1,42 @@
+.ticket-tools { display:grid; gap:var(--stack-m); margin-top:var(--stack-l); }
+.ticket-tools>details { min-width:0; padding:var(--stack-m); border:1px solid var(--c-line); border-radius:var(--r-m); background:var(--c-surface); }
+.ticket-tools summary { cursor:pointer; font-size:var(--fs-h2); font-weight:700; padding:var(--stack-s) 0; }
+.ticket-tools p { margin:var(--stack-s) 0 var(--stack-m); overflow-wrap:anywhere; }
+.tools-buttons,.tools-check { display:flex; align-items:center; flex-wrap:wrap; gap:var(--stack-s); }
+.tools-check { min-height:44px; margin:var(--stack-s) 0; }
+.tools-check input { width:20px; height:20px; flex-shrink:0; }
+.tools-form,.tools-form fieldset { display:grid; gap:var(--stack-m); min-width:0; }
+.tools-form label:not(.tools-check) { display:grid; gap:var(--stack-s); min-width:0; }
+.tools-form fieldset { border:1px solid var(--c-line); border-radius:var(--r-m); margin:var(--stack-m) 0; padding:var(--stack-m); grid-template-columns:repeat(2,minmax(0,1fr)); }
+.tools-form fieldset p,.tools-form fieldset .tools-buttons { grid-column:1/-1; }
+.tools-form input,.tools-form select,#sound-list { width:100%; min-width:0; padding:var(--stack-s); background:var(--c-surface); color:var(--c-text-1); border:1px solid var(--c-line); border-radius:var(--r-m); }
+.tools-form label.tools-check { display:flex; align-items:center; }
+.tools-form .tools-check input { width:20px; min-width:20px; }
+.tools-form fieldset:disabled { opacity:.7; }
+.ticket-tools audio { display:block; width:100%; margin:var(--stack-m) 0; }
+#sound-progress { white-space:pre-line; }
+.tools-file { position:relative; overflow:hidden; }
+.tools-file input { position:absolute; inset:0; opacity:0; width:100%; cursor:pointer; }
+.tools-file:focus-within { outline:3px solid var(--c-focus); outline-offset:3px; }
+.tools-qr svg { display:block; width:min(100%,240px); height:auto; background:white; }
+.tools-runtime { margin:0 0 var(--stack-m); padding:var(--stack-s) var(--stack-m); border:1px solid var(--c-line); border-radius:var(--r-m); background:var(--c-surface); }
+.tools-runtime p { margin:0; overflow-wrap:anywhere; }
+.tools-runtime.is-test { border-color:var(--c-warning); }
+.ticket-tools dialog { margin:auto; width:min(92vw,520px); max-height:90dvh; overflow:auto; padding:var(--stack-l); border:1px solid var(--c-line); border-radius:var(--r-m); color:var(--c-text-1); background:var(--c-surface); }
+.ticket-tools [hidden] { display:none; }
+@media(max-width:800px) { .tools-form fieldset { grid-template-columns:minmax(0,1fr); } }
+
+#rule-cards,#special-progress{display:grid;gap:var(--stack-s);max-height:19rem;overflow:auto}
+#rule-cards [data-rule]{display:flex;align-items:center;gap:var(--stack-s)}
+#rule-cards button{flex:1;min-width:0;text-align:start;overflow-wrap:anywhere}
+#rule-cards button[aria-pressed=true]{border-color:var(--c-focus)}
+#rule-cards label{display:flex;align-items:center;min-height:40px;gap:.4em}
+#special-progress progress{width:100%;accent-color:var(--c-focus)}
+#special-progress p{margin:.5em 0;overflow-wrap:anywhere}
+#special-sounds[hidden]{display:none}
+.ticket-tools .tools-form label[hidden]{display:none}
+/* 체크박스 터치 영역 44px: 보이는 상자 22px, 주변 여백까지 누를 수 있게 한다(영수증 편집과 같은 규칙). */
+.tools-check input[type=checkbox],.tools-form .tools-check input[type=checkbox] { appearance:none; -webkit-appearance:none; box-sizing:border-box; width:44px; min-width:44px; height:44px; padding:11px; margin:0 -8px 0 -11px; flex:0 0 auto; border:0; border-radius:var(--r-s); cursor:pointer; background:linear-gradient(var(--c-surface),var(--c-surface)) center/18px 18px no-repeat content-box, var(--c-line-strong) content-box; }
+.tools-check input[type=checkbox]:checked { background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3 3 7-7' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/16px 16px no-repeat content-box, var(--c-brand) content-box; }
+.tools-check input[type=checkbox]:focus-visible { outline:3px solid var(--c-focus); outline-offset:-8px; }
+.tools-check input[type=checkbox]:disabled { cursor:default; opacity:.55; }

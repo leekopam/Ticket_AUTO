@@ -1,0 +1,3 @@
+/* 모든 시안 페이지 공통: 페이지 옆 스크롤바는 숨기고 휠·키보드·터치 스크롤은 유지한다. 내부 목록 스크롤바는 각 화면 CSS가 정한다. */
+html { scrollbar-width:none; }
+html::-webkit-scrollbar { display:none; }
