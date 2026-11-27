@@ -78,7 +78,12 @@ if (-not $SkipDependencyInstall) {
 
 Write-Step "Install bundled Playwright Chromium"
 $env:PLAYWRIGHT_BROWSERS_PATH = "0"
-Invoke-NativeCommand $venvPython @("-m", "playwright", "install", "chromium")
+# 위치폼 처리와 자가 점검 모두 일반 Chromium(channel=chromium)을 쓰므로 headless shell은 받지 않는다.
+Invoke-NativeCommand $venvPython @("-m", "playwright", "install", "--no-shell", "chromium")
+# 예전에 받은 headless shell이 남아 있으면 collect_all('playwright')로 설치본에 섞이므로 지운다.
+$packageBrowserRoot = Join-Path $repoRoot ".venv\Lib\site-packages\playwright\driver\package\.local-browsers"
+Get-ChildItem -LiteralPath $packageBrowserRoot -Directory -Filter "chromium_headless_shell-*" -ErrorAction SilentlyContinue |
+    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
 
 if (-not $SkipTests) {
     Write-Step "Run test suite"
@@ -110,6 +115,10 @@ $chromiumExe = Get-ChildItem -LiteralPath $browserRoot -Recurse -Filter "chrome.
     Select-Object -First 1
 if ($null -eq $chromiumExe) {
     throw "Bundled Playwright Chromium executable was not found below: $browserRoot"
+}
+$headlessShell = Get-ChildItem -LiteralPath $browserRoot -Directory -Filter "chromium_headless_shell-*" -ErrorAction SilentlyContinue
+if ($headlessShell) {
+    throw "Unused Chromium headless shell must not be bundled: $($headlessShell.FullName -join ', ')"
 }
 
 $files = Get-ChildItem -LiteralPath $distRoot -Recurse -File

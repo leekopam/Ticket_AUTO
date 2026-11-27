@@ -130,7 +130,9 @@ def _check_playwright_runtime() -> SelfCheckResult:
 
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True)
+            # 화면 없는 실행도 앱에 포함한 일반 Chromium으로 한다(새 headless 모드).
+            # 별도 headless shell(약 254MB)은 설치본에서 뺀다.
+            browser = pw.chromium.launch(headless=True, channel="chromium")
             page = browser.new_page()
             title = "selfcheck"
             page.set_content(f"<title>{title}</title>")
