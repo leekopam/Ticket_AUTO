@@ -9,10 +9,9 @@
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
-from typing import Callable, Mapping
+from typing import Callable
 
 import flet as ft
 
@@ -26,6 +25,7 @@ from views.dashboard_flet_view import (
     ICONS,
     split_order_goods,
 )
+from viewmodels.order_rules import ops_record_order_id as _ops_record_order_id
 
 # api_v1_server.RECONCILE_MARKER와 동일 값 — 주문 시트 주문상태에 기록되는 표기.
 RECONCILE_STATUS = "확인필요"
@@ -124,18 +124,6 @@ class WorkLogViewState:
     pending_count: int
     goods_remaining: tuple[GoodsRemainingState, ...]
     empty_text: str
-
-
-def _ops_record_order_id(record: Mapping[str, str]) -> str:
-    """작업 레코드의 주문번호를 읽는다 — 구형 기록은 result_json에만 남아 있다."""
-    order_id = str(record.get("order_id") or "").strip()
-    if order_id:
-        return order_id.upper()
-    try:
-        result = json.loads(str(record.get("result_json") or "{}"))
-    except (ValueError, TypeError):
-        return ""
-    return str(result.get("order_id") or "").strip().upper()
 
 
 def build_ops_index(operations: list[dict[str, str]] | None) -> dict[str, dict[str, str]]:
