@@ -278,6 +278,13 @@ class ExcelService:
         """data.xlsx에 주문상태 컬럼이 없으면 자동 추가한다."""
         self._ensure_column(ORDER_STATUS_HEADER)
 
+    def ensure_app_columns(self) -> None:
+        """앱이 기록하는 좌석·수령확인·주문상태·처리시간 컬럼을 준비한다."""
+        self.ensure_seat_column()
+        self.ensure_receipt_column()
+        self.ensure_order_status_column()
+        self.ensure_processing_time_column()
+
     @_synchronized
     def ensure_processing_time_column(self) -> bool:
         """처리시간 헤더를 하나만 유지하고 마지막 열로 정규화한다."""
