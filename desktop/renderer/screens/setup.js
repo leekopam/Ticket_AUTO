@@ -1,14 +1,231 @@
-// 연결 화면. 내용은 해당 화면 단계에서 시안을 실제 데이터에 연결해 채운다.
+// 연결 화면: 휴대폰 연결 서버, 인터넷 품질, 등록된 휴대폰·승인 대기. API: /local/v1/setup
+import { announce, button, confirmAction, el } from '../lib/dom.js';
 import { createHeader } from '../lib/header.js';
 
-let header = null;
+const REFRESH_MS = 3000; // 승인 요청은 휴대폰 API로 들어와 알림이 없으므로 기존 Flet 탭과 같은 주기로 다시 조회
+const FILTERS = [['all', '전체'], ['online', '연결됨'], ['offline', '연결 끊김'], ['revoked', '차단됨']];
+const QUALITY_STATUS_CLASS = { good: 'is-online', warn: 'is-warning', poor: 'is-danger', unreachable: 'is-danger' };
 
-export function mount(root, { store }) {
-  header = createHeader({ title: '연결', store });
-  root.append(header.element);
+let cleanup = [];
+
+export function mount(root, { api, store }) {
+  const header = createHeader({ title: '연결', store });
+  const status = el('p', { id: 'device-status', role: 'status' });
+  const view = { state: null, query: '', filter: 'all', paused: false, openId: null };
+
+  // ── PC 서버 ──
+  const serverState = el('span', { className: 'network-status' });
+  const serverAddress = el('strong');
+  const serverToggle = button('서버 시작', () => toggleServer(), { id: 'server-toggle' });
+  const serverSection = el('section', { className: 'network-section', 'aria-labelledby': 'server-title' },
+    el('div', { className: 'section-head' }, el('h2', { className: 'h2', id: 'server-title' }, 'PC 서버'), serverState),
+    el('p', {}, '휴대폰 연결 주소 ', serverAddress),
+    el('details', { className: 'net-options' }, el('summary', {}, '서버 관리'),
+      el('div', { className: 'net-tools' },
+        serverToggle,
+        button('인증서 재생성', () => regenerateCert(), { id: 'cert-reset' }),
+        button('전체 기기 차단', () => blockAll(), { id: 'block-all' }))));
+
+  // ── 인터넷 품질 ──
+  const qualityStatus = el('span', { className: 'network-status', dataset: { networkStatus: '' } }, '측정 전');
+  const qualityHint = el('span', { id: 'network-hint' }, '아직 측정하지 않았어요');
+  const metric = (label) => { const value = el('strong', {}, '—'); return [el('div', {}, el('span', {}, label), value), value]; };
+  const [latencyBox, latency] = metric('응답 시간');
+  const [jitterBox, jitter] = metric('지연 변동');
+  const [lossBox, loss] = metric('손실률');
+  const history = el('span', { id: 'latency-history' }, '—');
+  const checkButton = button('다시 확인', () => measureQuality(), { 'aria-controls': 'network-hint' });
+  const qualitySection = el('section', { className: 'network-section', 'aria-labelledby': 'quality-title' },
+    el('div', { className: 'section-head' }, el('h2', { className: 'h2', id: 'quality-title' }, '인터넷 연결 품질'), checkButton),
+    el('div', { className: 'network-summary' }, qualityStatus, qualityHint),
+    el('div', { className: 'network-metrics' }, latencyBox, jitterBox, lossBox),
+    el('p', { className: 'info' }, '최근 응답 시간 ', history));
+
+  // ── 등록된 휴대폰 ──
+  const deviceCount = el('span', { id: 'device-count' });
+  const search = el('input', { className: 'input', id: 'find-device', type: 'search', placeholder: '휴대폰 이름 검색', 'aria-label': '휴대폰 이름 검색' });
+  const filter = el('select', { className: 'input', id: 'filter-device', 'aria-label': '연결 상태 필터' }, FILTERS.map(([value, label]) => el('option', { value }, label)));
+  const resetFilter = button('검색·필터 초기화', () => { search.value = ''; filter.value = 'all'; view.query = ''; view.filter = 'all'; drawDevices(); search.focus(); }, { id: 'reset-device-filter', hidden: true });
+  const refreshLabel = el('span', { className: 'info', id: 'device-refresh' });
+  const pauseButton = button('자동 갱신 일시중지', () => { view.paused = !view.paused; drawRefreshLabel(); if (!view.paused) refresh(); }, { id: 'toggle-device-refresh', 'aria-pressed': 'false' });
+  const deviceList = el('div', { id: 'device-list' });
+  const issueButton = button('휴대폰 연결 QR 발급', () => issueQr(), { id: 'issue-qr' });
+  const qrImage = el('img', { id: 'pair-code', alt: '휴대폰 연결 QR', width: 144, height: 144 });
+  const qrAddress = el('p', { className: 'info', id: 'pair-until' });
+  const pairTicket = el('div', { id: 'pair-ticket', hidden: true }, qrImage, qrAddress);
+  const approvals = el('div', { id: 'approval-list', 'aria-live': 'polite' });
+  const deviceSection = el('section', { className: 'network-section net-panel', id: 'device-manager', 'aria-labelledby': 'device-title' },
+    el('div', { className: 'section-head' }, el('h2', { className: 'h2', id: 'device-title' }, '등록된 휴대폰'), deviceCount),
+    el('div', { className: 'net-tools' }, search, filter, resetFilter),
+    el('div', { className: 'net-refresh' }, refreshLabel, pauseButton),
+    deviceList, issueButton, pairTicket, approvals, status);
+
+  search.addEventListener('input', () => { view.query = search.value.trim().toLowerCase(); drawDevices(); });
+  filter.addEventListener('change', () => { view.filter = filter.value; drawDevices(); });
+
+  root.append(header.element, el('div', { className: 'work-content' }, el('main', { className: 'work-main' },
+    el('section', { className: 'network-monitor', 'aria-label': '연결 상태 모니터링' }, serverSection, qualitySection, deviceSection))));
+
+  async function act(path, successText, body) {
+    try {
+      await api.post(path, body);
+      announce(status, successText);
+      await refresh();
+      return true;
+    } catch (error) {
+      announce(status, error.message, { error: true });
+      return false;
+    }
+  }
+
+  async function toggleServer() {
+    const running = view.state?.server.running;
+    if (!running) return act('/setup/server/start', '휴대폰 연결 서버를 시작했어요.');
+    const online = view.state.counts.online;
+    const ok = await confirmAction({
+      title: '서버 중지',
+      detail: `${online ? `현재 연결된 휴대폰이 ${online}대 있어요. ` : ''}서버를 중지하면 모든 휴대폰의 스캔 전송이 멈춰요.`,
+      confirmLabel: '서버 중지',
+    });
+    if (ok) await act('/setup/server/stop', '휴대폰 연결 서버를 중지했어요.');
+  }
+
+  async function regenerateCert() {
+    const ok = await confirmAction({ title: '인증서 재생성', detail: '모든 휴대폰의 연결이 끊기고, 연결 QR을 다시 스캔해야 해요.', confirmLabel: '인증서 재생성', danger: true });
+    if (ok) await act('/setup/cert/regenerate', '인증서를 다시 만들었어요. 휴대폰에서 연결 QR을 다시 스캔하세요.');
+  }
+
+  async function blockAll() {
+    const active = (view.state?.devices || []).filter((d) => d.status_key !== 'revoked').length;
+    if (!active) { announce(status, '차단할 휴대폰이 없어요.'); return; }
+    const ok = await confirmAction({ title: '전체 기기 차단', detail: `등록된 휴대폰 ${active}대의 연결을 모두 차단해요.`, confirmLabel: '전체 차단', danger: true });
+    if (ok) await act('/setup/devices/block-all', '전체 휴대폰을 차단했어요.');
+  }
+
+  async function issueQr() {
+    issueButton.disabled = true;
+    await act('/setup/pairing/qr', '새 연결 QR을 발급했어요. 휴대폰 연결 화면에서 스캔하세요.');
+    issueButton.disabled = false;
+  }
+
+  async function measureQuality() {
+    checkButton.disabled = true;
+    qualityStatus.textContent = '확인 중';
+    try {
+      const q = await api.post('/setup/internet-quality');
+      qualityStatus.textContent = q.title;
+      qualityStatus.className = `network-status ${QUALITY_STATUS_CLASS[q.status] || ''}`;
+      qualityHint.textContent = `${q.hint} · ${q.measured_at} 측정`;
+      latency.textContent = q.latency_ms == null ? '—' : `${q.latency_ms} ms`;
+      jitter.textContent = q.jitter_ms == null ? '—' : `${q.jitter_ms} ms`;
+      loss.textContent = q.loss_pct == null ? '—' : `${q.loss_pct} %`;
+      history.textContent = q.history.length ? `${q.history.slice(-3).join(' → ')} ms` : '—';
+    } catch (error) {
+      qualityStatus.textContent = '측정 실패';
+      qualityHint.textContent = error.message;
+    } finally {
+      checkButton.disabled = false;
+    }
+  }
+
+  function deviceEntry(device) {
+    const entry = el('details', { dataset: { id: device.record_id }, open: device.record_id === view.openId });
+    entry.addEventListener('toggle', () => { view.openId = entry.open ? device.record_id : (view.openId === device.record_id ? null : view.openId); });
+    const summary = el('summary', {}, `${device.display_name} · ${device.status_text}`);
+    const quality = device.status_key === 'online' ? `응답 ${device.rtt_text} ms · 누락 ${device.missed_text}회` : device.quality_label;
+    const detail = el('p', { className: 'info' }, `마지막 활동 ${device.last_activity_text} · ${quality} · ${device.processed_text}`);
+    const name = el('input', { className: 'input', maxLength: 20, value: device.display_name, 'aria-label': `${device.display_name} 이름` });
+    const path = (action) => `/setup/devices/${encodeURIComponent(device.record_id)}/${action}`;
+    const tools = el('div', { className: 'net-tools' }, name,
+      button('이름 저장', () => act(path('rename'), '기기 이름을 저장했어요.', { alias: name.value })));
+    if (device.can_disconnect) tools.append(button('연결 해제', async () => {
+      if (await confirmAction({ title: '연결 해제', detail: `${device.display_name}의 연결을 끊어요. 휴대폰이 다시 접속하면 자동으로 이어져요.`, confirmLabel: '연결 해제' })) await act(path('disconnect'), '연결을 해제했어요.');
+    }));
+    if (device.can_unblock) tools.append(button('차단 해제', () => act(path('unblock'), '차단을 해제했어요. 다시 쓰려면 연결 QR을 스캔해 승인받아야 해요.')));
+    if (device.can_revoke) tools.append(button('차단', async () => {
+      if (await confirmAction({ title: '차단', detail: `${device.display_name}의 연결 요청을 차단해요.`, confirmLabel: '차단', danger: true })) await act(path('block'), '기기를 차단했어요.');
+    }));
+    tools.append(button('등록 제거', async () => {
+      if (await confirmAction({ title: '등록 제거', detail: '다시 사용하려면 연결 QR을 스캔해 승인받아야 해요.', confirmLabel: '등록 제거', danger: true })) await act(path('forget'), '등록을 제거했어요.');
+    }));
+    const historyBox = el('p', { className: 'info' });
+    tools.append(button('처리 이력 보기', async () => {
+      historyBox.textContent = '불러오는 중';
+      try {
+        const { items } = await api.get(`/setup/devices/${encodeURIComponent(device.record_id)}/history`);
+        historyBox.textContent = items.length ? items.map((i) => `${i.time_text} · ${i.order_id} · ${i.customer_name}`).join(' / ') : '이 기기의 처리 이력 없음';
+      } catch (error) {
+        historyBox.textContent = error.message;
+      }
+    }));
+    entry.append(summary, detail, tools, historyBox);
+    return entry;
+  }
+
+  function drawDevices() {
+    const devices = view.state?.devices || [];
+    const shown = devices.filter((d) => (view.filter === 'all' || d.status_key === view.filter)
+      && (!view.query || d.display_name.toLowerCase().includes(view.query) || d.reported_name.toLowerCase().includes(view.query)));
+    deviceList.replaceChildren(...shown.map(deviceEntry));
+    deviceList.dataset.empty = devices.length ? '일치하는 휴대폰이 없어요. 검색·필터를 초기화해 보세요.' : '등록된 휴대폰이 없어요. 연결 QR을 발급해 휴대폰을 연결하세요.';
+    resetFilter.hidden = !(view.query || view.filter !== 'all');
+  }
+
+  function drawApprovals(pending) {
+    approvals.replaceChildren(...pending.map((p) => el('div', { className: 'net-tools' },
+      el('p', {}, `승인 대기 · ${p.device_name}${p.known_device ? ' (등록된 기기 재연결)' : ''}`),
+      button('승인', () => act(`/setup/pairing/${encodeURIComponent(p.pair_ticket)}/approve`, `${p.device_name} 연결을 승인했어요.`), { variant: 'primary' }),
+      button('거절', () => act(`/setup/pairing/${encodeURIComponent(p.pair_ticket)}/reject`, '연결 요청을 거절했어요.')))));
+  }
+
+  function drawRefreshLabel(note) {
+    refreshLabel.textContent = view.paused ? '자동 갱신 일시중지 · 목록 고정' : `3초마다 갱신${note ? ` · ${note}` : ''}`;
+    pauseButton.textContent = view.paused ? '자동 갱신 재개' : '자동 갱신 일시중지';
+    pauseButton.setAttribute('aria-pressed', String(view.paused));
+  }
+
+  function draw() {
+    const s = view.state;
+    serverState.textContent = s.server.running ? '실행 중' : '중지됨';
+    serverState.classList.toggle('is-online', s.server.running);
+    serverAddress.textContent = s.server.address;
+    serverToggle.textContent = s.server.running ? '서버 중지' : '서버 시작';
+    deviceCount.textContent = `연결 ${s.counts.online} / 등록 ${s.devices.length}`;
+    issueButton.textContent = s.pairing_qr ? '연결 QR 재발급' : '휴대폰 연결 QR 발급';
+    pairTicket.hidden = !s.pairing_qr;
+    if (s.pairing_qr) {
+      qrImage.src = `data:image/png;base64,${s.pairing_qr.png_base64}`;
+      qrAddress.textContent = `서버 주소 ${s.pairing_qr.addr} · 참가 코드는 10분 동안 유효`;
+    }
+    drawDevices();
+    drawApprovals(s.pending);
+  }
+
+  async function refresh() {
+    try {
+      view.state = await api.get('/setup');
+      draw();
+      drawRefreshLabel(new Date().toLocaleTimeString('ko-KR'));
+    } catch (error) {
+      announce(status, `연결 상태를 불러오지 못했어요. ${error.message}`, { error: true });
+    }
+  }
+
+  // 이름 입력 중이거나 확인 창이 열려 있으면 이번 갱신을 건너뛰어 입력을 보존한다.
+  const timer = setInterval(() => {
+    if (view.paused) return;
+    const editing = deviceList.contains(document.activeElement) && document.activeElement.matches('input');
+    if (editing || document.querySelector('dialog[open]')) { drawRefreshLabel('입력 중이라 이번 갱신을 건너뜀'); return; }
+    refresh();
+  }, REFRESH_MS);
+  const offDevices = store.subscribe((_state, area) => { if (area === 'devicesChanged') refresh(); });
+
+  cleanup = [() => clearInterval(timer), offDevices, header.destroy];
+  drawRefreshLabel();
+  refresh();
 }
 
 export function unmount() {
-  header?.destroy();
-  header = null;
+  for (const stop of cleanup) stop();
+  cleanup = [];
 }
