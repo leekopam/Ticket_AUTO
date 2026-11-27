@@ -33,6 +33,25 @@ Python 백엔드 (화면 없는 프로세스, PyInstaller)
 - 로컬 API는 127.0.0.1에만 열고, Electron main이 실행할 때마다 만든 토큰으로만 호출한다. renderer는 `contextIsolation` 켜기, `nodeIntegration` 끄기, CSP 적용.
 - 화면 JS는 시안처럼 프레임워크 없이 ES 모듈로 시작한다. 상태가 복잡해 같은 버그가 반복될 때만 프레임워크 도입을 다시 판단한다.
 
+## 확정한 결정 (2026-11-27 검토)
+
+- PC 화면 창: Electron 유지. pywebview(WebView2)는 Python 하나로 끝나 구조가 단순하지만, PC마다 엔진 버전이 달라질 수 있어 제외.
+- 위치폼 처리 브라우저: 지금처럼 앱 안에 Playwright Chromium 포함. 설치된 Edge 사용은 자동 업데이트·정책 영향으로 제외. Electron 내장 Chromium 재구현은 자동 수령 핵심 로직(`services/browser_service.py`) 재작성이 필요해 전환 이후 과제로도 잡지 않음.
+
+## 최적화 기준
+
+현재 Flet 설치본(`dist/Ticket_AUTO_flat`) 측정: 전체 1.2GB, Playwright 743MB(화면 있는 Chromium 387MB, 화면 없는 Chromium 254MB, node.exe 86MB), Flet 193MB, OpenCV 99MB.
+
+| 지표 | 목표 | 측정 시점 |
+|---|---|---|
+| 설치본 크기 | 현재 1.2GB 이하 | 0-6, 전환 전 |
+| 앱 시작~스캔 대기 시간 | 현재 Flet 앱 이하 | 0단계에 현재 값 먼저 측정 |
+| 유휴 메모리(Electron+Python 합계) | 현재 Flet 앱의 1.5배 이하 | 0단계에 현재 값 먼저 측정 |
+| QR 인식~결과 표시 시간 | 현재 이하 | 5단계 |
+| 카메라 미리보기 지연 | 150ms 이하 | 0-5 |
+
+줄이는 항목: 화면 없는 Chromium 제거(약 254MB, 0-7), Flet 제거(약 193MB, 7단계). 늘어나는 항목: Electron 런타임(미측정).
+
 ## 0단계 · 기반 (약 2주)
 
 | 순서 | 할 일 | 완료 기준 |
@@ -43,6 +62,8 @@ Python 백엔드 (화면 없는 프로세스, PyInstaller)
 | 0-4 | Electron 뼈대: 창, 백엔드 자동 실행·비정상 종료 시 재시작 안내, 시안 공통 CSS·토큰·사이드바 | 빈 화면 틀이 시안과 같은 모양으로 뜸 |
 | 0-5 | 카메라 방식 시험(아래 결정 1) | 지연 시간·CPU 측정값으로 결정 |
 | 0-6 | 패키징 시험: Electron(electron-builder) + Python 백엔드(PyInstaller onedir)를 한 설치본으로 | 깨끗한 PC에서 설치·실행·종료 시 백엔드 프로세스가 남지 않음 |
+| 0-7 | 화면 없는 Chromium 제거: 자가 점검(`services/self_check_service.py:133`)을 `channel="chromium"` 화면 숨김 모드로 바꾸고 빌드에서 `playwright install --no-shell` | 자가 점검 통과, 설치본에 `chromium_headless_shell-*` 없음 |
+| 0-8 | 현재 Flet 앱 기준값 측정(시작 시간, 유휴 메모리, QR 인식~결과 표시) | 최적화 기준표의 현재 값 기록 |
 
 ### 결정 1 · 카메라 미리보기 방식 (0-5에서 측정 후 확정)
 
