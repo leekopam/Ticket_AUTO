@@ -15,6 +15,7 @@ from typing import Callable
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
+from backend.camera_stream import FrameBroadcaster
 from backend.events import EventHub
 
 logger = logging.getLogger(__name__)
@@ -55,6 +56,7 @@ def create_local_api_app(
     hub: EventHub,
     snapshot_provider: Callable[[], dict],
     request_shutdown: Callable[[], None],
+    camera: FrameBroadcaster | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Ticket_AUTO Local API", docs_url=None, redoc_url=None, openapi_url=None)
     hosts = allowed_hosts(port)
@@ -85,21 +87,26 @@ def create_local_api_app(
         request_shutdown()
         return {"ok": True}
 
-    @app.websocket(f"{API_PREFIX}/events")
-    async def events(websocket: WebSocket) -> None:
+    async def accept_authenticated(websocket: WebSocket) -> bool:
+        """Host·Origin 확인 후 첫 메시지 토큰으로 인증한다. 실패하면 닫고 False."""
         if websocket.headers.get("host", "") not in hosts or websocket.headers.get("origin") != APP_ORIGIN:
             await websocket.close(code=WS_CLOSE_FORBIDDEN)
-            return
+            return False
         await websocket.accept()
         try:
             first = await asyncio.wait_for(websocket.receive_json(), timeout=WS_AUTH_TIMEOUT_SEC)
         except (asyncio.TimeoutError, WebSocketDisconnect, ValueError):
             await _close_quietly(websocket, WS_CLOSE_UNAUTHORIZED)
-            return
+            return False
         if not isinstance(first, dict) or not _token_matches(token, str(first.get("token") or "")):
             await _close_quietly(websocket, WS_CLOSE_UNAUTHORIZED)
-            return
+            return False
+        return True
 
+    @app.websocket(f"{API_PREFIX}/events")
+    async def events(websocket: WebSocket) -> None:
+        if not await accept_authenticated(websocket):
+            return
         subscriber = hub.subscribe()
         try:
             await websocket.send_json({"type": "system.ready", "seq": hub.seq, "data": {}})
@@ -110,6 +117,22 @@ def create_local_api_app(
             pass
         finally:
             hub.unsubscribe(subscriber)
+
+    @app.websocket(f"{API_PREFIX}/camera")
+    async def camera_frames(websocket: WebSocket) -> None:
+        if camera is None:
+            await websocket.close(code=WS_CLOSE_FORBIDDEN)
+            return
+        if not await accept_authenticated(websocket):
+            return
+        slot = camera.subscribe()
+        try:
+            while True:
+                await websocket.send_bytes(await slot.take())
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            camera.unsubscribe(slot)
 
     return app
 

@@ -1,12 +1,15 @@
 """PC 화면용 로컬 API 계약 테스트: 검사 3종, 스냅샷, 이벤트, 종료."""
 from __future__ import annotations
 
+import asyncio
 import threading
+import time
 import unittest
 
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from backend.camera_stream import FRAME_HEADER, FrameBroadcaster, encode_frame
 from backend.events import RESYNC_EVENT, SUBSCRIBER_QUEUE_MAX, EventHub, _deliver, _Subscriber
 from backend.local_api import (
     APP_ORIGIN,
@@ -26,6 +29,7 @@ APP_HEADERS = {**AUTH, "Origin": APP_ORIGIN}
 class LocalApiTestBase(unittest.TestCase):
     def setUp(self) -> None:
         self.hub = EventHub()
+        self.camera = FrameBroadcaster()
         self.shutdown_calls = 0
 
         def request_shutdown() -> None:
@@ -37,6 +41,7 @@ class LocalApiTestBase(unittest.TestCase):
             hub=self.hub,
             snapshot_provider=lambda: {"runtime": {"state": "IDLE"}},
             request_shutdown=request_shutdown,
+            camera=self.camera,
         )
         self.client = TestClient(app, base_url=BASE)
 
@@ -109,6 +114,53 @@ class EventSocketTest(LocalApiTestBase):
             with self._connect(origin="https://evil.example") as ws:
                 ws.receive_json()
         self.assertEqual(ctx.exception.code, WS_CLOSE_FORBIDDEN)
+
+
+class CameraSocketTest(LocalApiTestBase):
+    def test_authenticated_viewer_receives_stamped_jpeg(self) -> None:
+        with self.client.websocket_connect(f"{WS_BASE}/local/v1/camera", headers={"Origin": APP_ORIGIN}) as ws:
+            ws.send_json({"token": TOKEN})
+            _wait_until(lambda: self.camera.has_viewers)
+            self.camera.publish(encode_frame(b"JPEG", captured_at_ms=1234.5))
+            data = ws.receive_bytes()
+        self.assertEqual(FRAME_HEADER.unpack(data[:8])[0], 1234.5)
+        self.assertEqual(data[8:], b"JPEG")
+
+    def test_wrong_token_viewer_is_refused(self) -> None:
+        with self.client.websocket_connect(f"{WS_BASE}/local/v1/camera", headers={"Origin": APP_ORIGIN}) as ws:
+            ws.send_json({"token": "wrong"})
+            with self.assertRaises(WebSocketDisconnect) as ctx:
+                ws.receive_bytes()
+        self.assertEqual(ctx.exception.code, WS_CLOSE_UNAUTHORIZED)
+        self.assertFalse(self.camera.has_viewers)
+
+
+class LatestFrameTest(unittest.TestCase):
+    def test_slow_viewer_gets_only_newest_frame(self) -> None:
+        async def scenario() -> bytes:
+            slot = FrameBroadcaster().subscribe()
+            for index in range(5):
+                slot.offer(bytes([index]))
+            return await slot.take()
+
+        self.assertEqual(_run_in_fresh_loop(scenario()), bytes([4]))
+
+
+def _run_in_fresh_loop(coro):
+    """다른 테스트가 남긴 이벤트 루프와 섞이지 않게 새 스레드의 새 루프에서 실행한다."""
+    result: dict = {}
+    thread = threading.Thread(target=lambda: result.setdefault("value", asyncio.run(coro)))
+    thread.start()
+    thread.join(timeout=5)
+    return result["value"]
+
+
+def _wait_until(condition, timeout_sec: float = 2.0) -> None:
+    deadline = time.monotonic() + timeout_sec
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError("조건이 시간 안에 만족되지 않음")
+        time.sleep(0.01)
 
 
 class EventHubOverflowTest(unittest.TestCase):
