@@ -3,14 +3,12 @@
 import unittest
 
 from models.order_model import Order
+from viewmodels.order_rules import build_ops_index, format_work_time, parse_goods_item
 from views.work_log_flet_view import (
     RECONCILE_STATUS,
     WorkLogViewState,
-    build_ops_index,
     build_work_log_view_state,
     device_chip_colors,
-    format_work_time,
-    parse_goods_item,
 )
 
 

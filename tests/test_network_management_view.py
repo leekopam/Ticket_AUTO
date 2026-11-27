@@ -13,7 +13,7 @@ from viewmodels.network_viewmodel import (
     build_ops_device_counts,
 )
 from viewmodels.order_rules import ops_record_order_id as _ops_record_order_id
-from views.work_log_flet_view import build_ops_index
+from viewmodels.order_rules import build_ops_index
 
 
 def _device(

@@ -67,7 +67,7 @@ _DEVICE_QUALITY_COLORS = {
 
 def _build_history_chip(item: str, *, ticket: bool) -> ft.Container:
     """처리 내역 상품 칩 — '상품명 ×N'. 티켓은 강조 배경."""
-    from views.work_log_flet_view import parse_goods_item
+    from viewmodels.order_rules import parse_goods_item
 
     name, qty = parse_goods_item(item)
     return ft.Container(
