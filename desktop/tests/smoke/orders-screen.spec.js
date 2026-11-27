@@ -1,0 +1,35 @@
+'use strict';
+// 주문 검색 화면 스모크: 실제 백엔드의 현재 명단으로 목록·검색·상세를 확인한다(출력·초기화는 하지 않는다).
+const { test, expect, _electron: electron } = require('@playwright/test');
+const path = require('node:path');
+
+const APP_DIR = path.join(__dirname, '..', '..');
+
+test('주문 검색 화면이 실제 명단을 보여 주고 검색·필터·상세가 동작한다', async () => {
+  const app = await electron.launch({ args: [APP_DIR] });
+  const page = await app.firstWindow();
+  try {
+    await expect(page.locator('#backend-overlay')).toBeHidden({ timeout: 30000 });
+    await page.locator('[data-nav="orders"]').click();
+    const total = page.locator('[data-order-total]');
+    await expect(total).not.toHaveText('0', { timeout: 15000 });
+    const totalCount = Number(await total.textContent());
+    await expect(page.locator('#order-list .order-row')).toHaveCount(totalCount);
+
+    await page.locator('[data-filter="pending"]').click();
+    await expect(page.locator('[data-filter="pending"]')).toHaveAttribute('aria-pressed', 'true');
+
+    await page.locator('[data-filter="all"]').click();
+    const first = page.locator('#order-list .order-row').first();
+    const orderNumber = await first.getAttribute('data-order');
+    await first.click();
+    await expect(page.locator('#result .order-id')).toHaveText(orderNumber);
+    await expect(page.locator('[data-station]')).not.toBeEmpty();
+
+    await page.locator('input[type=search]').fill('존재하지않는검색어zz');
+    await expect(page.locator('#search-empty')).toHaveText('일치하는 주문이 없어요.');
+    await page.screenshot({ path: test.info().outputPath('orders-screen.png') });
+  } finally {
+    await app.close();
+  }
+});

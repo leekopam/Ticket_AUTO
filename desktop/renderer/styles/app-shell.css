@@ -17,3 +17,7 @@
 dialog.confirm-dialog[open] { grid-template-rows:auto auto auto; }
 dialog.confirm-dialog .net-tools { justify-content:flex-end; }
 #pair-code { image-rendering:pixelated; background:#FFFFFF; }
+/* 주문 검색: 실제 렌더링 영수증 이미지 미리보기 */
+.receipt-preview-card img { width:100%; height:auto; image-rendering:auto; }
+.receipt-preview-card figcaption { text-align:center; color:var(--c-text-2); font-size:var(--fs-caption,13px); }
+.receipt-preview-card { margin:0; }

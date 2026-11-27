@@ -1,0 +1,108 @@
+"""주문 검색 화면 로컬 API 계약: 목록·검색·필터, 재출력(기록 불변), 초기화 조건."""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from fastapi.testclient import TestClient
+from openpyxl import Workbook
+
+from backend.events import EventHub
+from backend.local_api import APP_ORIGIN, create_local_api_app
+from backend.orders_api import ORDERS_CHANGED, create_orders_router
+from models.receipt_settings_model import ReceiptSettings
+from services.excel_service import ExcelService
+
+PORT = 50300
+HEADERS = {"Authorization": "Bearer t", "Origin": APP_ORIGIN}
+
+
+def _roster(path: Path) -> None:
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["번호", "주문번호", "주문자명", "주문자연락처", "좌석번호", "[상품1] 일반 입장권", "[상품2] 키링", "수령확인"])
+    ws.append([1, "ORDER-001", "김하늘", "010-1111-2222", "A-1", 1, 2, "2026-11-28 12:00:00"])
+    ws.append([2, "ORDER-002", "박서준", "010-3333-4444", "B-2", 1, 0, ""])
+    wb.save(path)
+    wb.close()
+
+
+class OrdersApiTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        path = Path(self._tmp.name) / "data.xlsx"
+        _roster(path)
+        self.excel = ExcelService(str(path))
+        self.hub = EventHub()
+        self.runtime_state = "IDLE"
+        settings = ReceiptSettings()
+        settings.ticket_product_names = ["일반 입장권"]
+        router = create_orders_router(
+            excel_provider=lambda: self.excel, settings_provider=lambda: settings,
+            device_lookup=lambda _id: None, runtime_state=lambda: self.runtime_state, hub=self.hub,
+        )
+        app = create_local_api_app(token="t", port=PORT, hub=self.hub, snapshot_provider=dict,
+                                   request_shutdown=lambda: None, routers=(router,))
+        self.client = TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def get(self, **params) -> dict:
+        response = self.client.get("/local/v1/orders", headers=HEADERS, params=params)
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def test_lists_all_orders_with_ticket_goods_split_and_counts(self) -> None:
+        data = self.get()
+        self.assertEqual((data["total"], data["counts"]), (2, {"received": 1, "pending": 1}))
+        first = data["orders"][0]
+        self.assertEqual(first["ticket_items"], ["일반 입장권 x1"])
+        self.assertEqual(first["goods_items"], ["키링 x2"])
+        self.assertEqual((first["device_text"], first["time_text"]), ("PC", "11-28 12:00:00"))
+        self.assertEqual(data["orders"][1]["device_text"], "")
+
+    def test_search_by_order_number_name_phone_digits_and_goods(self) -> None:
+        for query, expected in (("order-002", ["ORDER-002"]), ("하늘", ["ORDER-001"]), ("01033334444", ["ORDER-002"]), ("키링", ["ORDER-001"])):
+            with self.subTest(query=query):
+                self.assertEqual([o["order_number"] for o in self.get(q=query)["orders"]], expected)
+
+    def test_filters_and_rejects_unknown_filter(self) -> None:
+        self.assertEqual([o["order_number"] for o in self.get(filter="pending")["orders"]], ["ORDER-002"])
+        bad = self.client.get("/local/v1/orders", headers=HEADERS, params={"filter": "x"})
+        self.assertEqual(bad.status_code, 422)
+
+    def test_reprint_does_not_change_receipt_record(self) -> None:
+        with mock.patch("backend.orders_api.print_order_receipt", return_value=1) as printer:
+            response = self.client.post("/local/v1/orders/ORDER-002/reprint", headers=HEADERS)
+        self.assertEqual(response.json(), {"ok": True, "copies": 1})
+        printer.assert_called_once()
+        self.assertEqual(self.excel.find_order("ORDER-002").received_at, "")
+
+    def test_reprint_failure_and_missing_order_explain_next_step(self) -> None:
+        with mock.patch("backend.orders_api.print_order_receipt", side_effect=RuntimeError("offline")):
+            failed = self.client.post("/local/v1/orders/ORDER-001/reprint", headers=HEADERS)
+        missing = self.client.post("/local/v1/orders/NOPE/reprint", headers=HEADERS)
+        self.assertIn("프린터", failed.json()["error"]["message"])
+        self.assertEqual(missing.status_code, 404)
+
+    def test_reset_requires_stopped_runtime_and_publishes_change(self) -> None:
+        self.runtime_state = "RUNNING"
+        blocked = self.client.post("/local/v1/orders/reset-processing", headers=HEADERS)
+        self.assertEqual(blocked.json()["error"]["code"], "RUNTIME_ACTIVE")
+        self.assertTrue(self.excel.find_order("ORDER-001").is_received)
+
+        self.runtime_state = "IDLE"
+        published: list[str] = []
+        original = self.hub.publish
+        self.hub.publish = lambda event_type, data: published.append(event_type) or original(event_type, data)
+        done = self.client.post("/local/v1/orders/reset-processing", headers=HEADERS)
+        self.assertEqual(done.json()["receipts"], 1)
+        self.assertFalse(self.excel.find_order("ORDER-001").is_received)
+        self.assertEqual(published, [ORDERS_CHANGED])
+
+
+if __name__ == "__main__":
+    unittest.main()

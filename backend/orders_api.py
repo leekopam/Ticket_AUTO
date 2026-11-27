@@ -1,0 +1,146 @@
+"""주문 검색 화면 로컬 API: 현재 행사 주문 목록·상세, 영수증 미리보기·재출력, 처리 기록 초기화.
+
+재출력은 영수증만 다시 인쇄하고 수령 기록·집계는 바꾸지 않는다.
+처리 기록 초기화는 운영(스캔)이 멈춘 상태에서만 허용한다.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+from typing import Callable
+
+from fastapi import APIRouter
+
+from backend.events import EventHub
+from backend.local_api import API_PREFIX, error_response
+from models.order_model import Order
+from models.receipt_settings_model import ReceiptSettings
+from services.device_presence import operator_label
+from services.excel_service import ExcelService
+from services.receipt_print_pipeline import print_order_receipt, render_receipt_preview_base64
+from viewmodels.order_rules import (
+    build_ops_index,
+    format_work_time,
+    matches_order_query,
+    split_order_goods,
+    work_log_time_key,
+)
+
+logger = logging.getLogger(__name__)
+
+PREFIX = f"{API_PREFIX}/orders"
+ORDERS_CHANGED = "orders.changed"
+FILTERS = ("all", "pending", "received")
+# 스캔이 돌고 있으면 기록 초기화와 수령 기록이 겹칠 수 있다.
+RESET_ALLOWED_RUNTIME_STATES = {"IDLE", "ERROR"}
+
+
+def _matches(order: Order, general: list[str], tickets: list[str], device_text: str, query: str) -> bool:
+    """주문번호 부분 일치 + 기존 티켓 업무 검색 규칙(이름·연락처 숫자·상품·처리 기기)."""
+    q = query.strip()
+    if q and q.upper() in (order.order_number or "").upper():
+        return True
+    return matches_order_query(order, tickets, general, device_text, q)
+
+
+def create_orders_router(
+    *,
+    excel_provider: Callable[[], ExcelService],
+    settings_provider: Callable[[], ReceiptSettings],
+    device_lookup: Callable[[str], object | None],
+    runtime_state: Callable[[], str],
+    hub: EventHub,
+) -> APIRouter:
+    router = APIRouter(prefix=PREFIX)
+    print_lock = threading.Lock()
+
+    def find(order_number: str) -> Order | None:
+        return excel_provider().find_order(order_number)
+
+    @router.get("")
+    def list_orders(q: str = "", filter: str = "all") -> dict:  # noqa: A002 - 쿼리 이름이 화면 계약
+        if filter not in FILTERS:
+            return error_response("INVALID_FILTER", "알 수 없는 수령 상태 필터예요.", 422)
+        excel = excel_provider()
+        orders = excel.search_orders_all("")
+        try:
+            ops_index = build_ops_index(excel.list_operations())
+        except Exception:
+            logger.warning("작업 기록을 읽지 못해 처리 기기 없이 표시", exc_info=True)
+            ops_index = {}
+        ticket_names = settings_provider().ticket_product_names or []
+
+        rows = []
+        for order in orders:
+            hidden_by_filter = (filter == "pending" and order.is_received) or (filter == "received" and not order.is_received)
+            if hidden_by_filter:
+                continue
+            general, tickets = split_order_goods(order.goods, ticket_names)
+            record = ops_index.get(order.order_number.upper())
+            # 처리 기기는 수령된 주문에만 의미가 있다.
+            device_text = operator_label(record, device_lookup, order_received=True) if order.is_received else ""
+            if not _matches(order, general, tickets, device_text, q):
+                continue
+            time_key = work_log_time_key(order, ops_index) if order.is_received else ""
+            rows.append({
+                "order_number": order.order_number,
+                "name": order.name,
+                "phone": order.phone,
+                "seat": order.seat or "",
+                "received": order.is_received,
+                "time_text": format_work_time(time_key) if time_key else "",
+                "device_text": device_text,
+                "ticket_items": tickets,
+                "goods_items": general,
+            })
+        received = sum(1 for order in orders if order.is_received)
+        return {
+            "total": len(orders),
+            "counts": {"received": received, "pending": len(orders) - received},
+            "orders": rows,
+        }
+
+    @router.get("/{order_number}/receipt-preview")
+    def receipt_preview(order_number: str):
+        order = find(order_number)
+        if order is None:
+            return error_response("ORDER_NOT_FOUND", "주문을 찾지 못했어요. 명단을 다시 확인하세요.", 404)
+        try:
+            images = render_receipt_preview_base64(order, settings_provider())
+        except Exception as exc:
+            logger.warning("영수증 미리보기 실패 order=%s", order_number, exc_info=True)
+            return error_response("PREVIEW_FAILED", f"영수증 미리보기를 만들지 못했어요. {exc}", 409)
+        return {"images": [{"label": label, "png_base64": data} for label, data in images]}
+
+    @router.post("/{order_number}/reprint")
+    def reprint(order_number: str):
+        order = find(order_number)
+        if order is None:
+            return error_response("ORDER_NOT_FOUND", "주문을 찾지 못했어요. 명단을 다시 확인하세요.", 404)
+        if not print_lock.acquire(blocking=False):
+            return error_response("PRINT_BUSY", "다른 영수증을 출력 중이에요. 끝난 뒤 다시 시도하세요.", 409)
+        try:
+            copies = print_order_receipt(order, settings_provider())
+        except Exception as exc:
+            logger.error("영수증 재출력 실패 order=%s", order_number, exc_info=True)
+            return error_response("PRINT_FAILED", f"영수증 출력에 실패했어요. 프린터 연결을 확인하세요. {exc}", 409)
+        finally:
+            print_lock.release()
+        return {"ok": True, "copies": copies}
+
+    @router.post("/reset-processing")
+    def reset_processing():
+        state = runtime_state()
+        if state not in RESET_ALLOWED_RUNTIME_STATES:
+            return error_response("RUNTIME_ACTIVE", "운영(스캔)을 중지한 뒤 초기화하세요.", 409)
+        try:
+            result = excel_provider().reset_processing_state()
+        except Exception:
+            logger.warning("처리 데이터 초기화 실패", exc_info=True)
+            return error_response(
+                "RESET_FAILED", "처리 기록을 초기화하지 못했어요. 명단 파일이 다른 프로그램에서 열려 있는지 확인하세요.", 409
+            )
+        hub.publish(ORDERS_CHANGED, {})
+        return {"ok": True, **result}
+
+    return router

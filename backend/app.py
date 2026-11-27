@@ -19,6 +19,7 @@ from backend.composition import create_phone_link_service, create_runtime_manage
 from backend.events import EventHub
 from backend.local_api import create_local_api_app
 from backend.logging_setup import setup_file_logging
+from backend.orders_api import create_orders_router
 from backend.process_job import join_kill_on_close_job
 from backend.setup_api import create_setup_router
 from project_paths import ensure_managed_data_file, resolve_project_path
@@ -99,6 +100,7 @@ def main() -> int:
     settings_store = ReceiptSettingsStore(str(resolve_project_path(".runtime/receipt_settings.json")))
     runtime_manager = create_runtime_manager(camera_index=settings_store.load().camera_index)
     phone_link = create_phone_link_service(runtime_manager)
+    current_excel = CurrentExcel()
     hub = EventHub()
     runtime_manager.subscribe(
         lambda state, message, timestamp: hub.publish(
@@ -122,9 +124,16 @@ def main() -> int:
         snapshot_provider=lambda: {"runtime": {"state": runtime_manager.state}},
         request_shutdown=request_shutdown,
         routers=(
+            create_orders_router(
+                excel_provider=current_excel,
+                settings_provider=settings_store.load,
+                device_lookup=phone_link.device_for_device_id,
+                runtime_state=lambda: runtime_manager.state,
+                hub=hub,
+            ),
             create_setup_router(
                 phone_link=phone_link,
-                excel_provider=CurrentExcel(),
+                excel_provider=current_excel,
                 ticket_names_provider=lambda: list(settings_store.load().ticket_product_names or []),
                 quality_monitor=InternetQualityMonitor(
                     log_path=str(resolve_project_path(".runtime/internet_quality_log.jsonl"))
