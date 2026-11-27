@@ -52,7 +52,7 @@ Ticket_AUTO/
 계약 원문은 0-3에서 `docs/contracts/local-api.md`로 작성하고 계약 테스트로 고정한다. 아래는 형태 기준이다.
 
 - **접속:** 127.0.0.1에만 열고(0.0.0.0 금지), 빈 포트 자동 선택. 토큰은 Electron main이 실행마다 무작위로 만들어 환경변수로 Python에 넘기고, 화면에는 preload를 거쳐 전달한다(URL·로그·임시 파일에 남기지 않음).
-- **요청 검사 3종(모든 HTTP·WebSocket):** ① `Authorization: Bearer <토큰>`(WebSocket은 첫 메시지로 토큰, 확인 전 다른 메시지 무시) ② Host 헤더가 `127.0.0.1:<포트>`·`localhost:<포트>`일 때만 허용(DNS 재바인딩 차단) ③ Origin이 앱 전용 프로토콜(`app://ticket`)일 때만 허용. CORS 헤더는 보내지 않는다. 하나라도 틀리면 401/403. 이유: 사용자가 연 일반 웹페이지도 127.0.0.1 서버에 요청을 보낼 수 있다(Node inspector·Ollama·Zoom 사례).
+- **요청 검사 3종(모든 HTTP·WebSocket):** ① `Authorization: Bearer <토큰>`(WebSocket은 첫 메시지로 토큰, 확인 전 다른 메시지 무시) ② Host 헤더가 `127.0.0.1:<포트>`·`localhost:<포트>`일 때만 허용(DNS 재바인딩 차단) ③ Origin이 앱 전용 프로토콜(`app://ticket`)일 때만 허용. CORS는 `app://ticket` 한 출처에만 허용한다(화면 출처와 API 주소가 달라 브라우저가 사전 요청 허용을 요구함, 와일드카드 금지, 2026-11-28 구현 중 확인). 하나라도 틀리면 401/403. 이유: 사용자가 연 일반 웹페이지도 127.0.0.1 서버에 요청을 보낼 수 있다(Node inspector·Ollama·Zoom 사례).
 - **조회·명령:** HTTP JSON, 경로는 `/local/v1/<영역>/...`(scan, orders, receipt, settings, devices, system). 명령 응답은 결과가 확정된 뒤에 돌려준다(수령 완료는 엑셀 기록·인쇄 뒤, 확정 결정 유지).
 - **오류 형식:** `{"error": {"code": "EXCEL_LOCKED", "message": "한국어 안내"}}`. 코드는 화면이 분기에 쓰고, 문구는 그대로 보여 준다. 휴대폰 API의 오류 코드 이름과 겹치는 의미는 같은 이름을 쓴다.
 - **이벤트:** WebSocket `/local/v1/events` 하나. 메시지 `{"type": "...", "seq": 숫자, "data": {...}}`. 종류: `runtime.state`, `scan.result`, `camera.status`, `orders.changed`(data_version만), `devices.changed`, `settings.changed`.

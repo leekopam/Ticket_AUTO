@@ -17,7 +17,7 @@
 | Origin | 없음(백엔드 감시용 main 요청) 또는 `app://ticket` | 403 `FORBIDDEN_ORIGIN` |
 | 토큰 | `Authorization: Bearer <토큰>` | 401 `UNAUTHORIZED` |
 
-CORS 헤더는 보내지 않는다. 오류 본문은 `{"error": {"code": "...", "message": "한국어 안내"}}`.
+CORS는 Origin이 `app://ticket`일 때만 `Access-Control-Allow-Origin: app://ticket`으로 응답하고, 같은 출처의 사전 요청(OPTIONS)은 토큰 없이 204로 답한다. 다른 출처는 403이며 CORS 헤더가 없다. 오류 본문은 `{"error": {"code": "...", "message": "한국어 안내"}}`.
 
 ## 3. HTTP
 
