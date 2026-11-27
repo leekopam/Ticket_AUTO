@@ -6,6 +6,9 @@
 """
 from __future__ import annotations
 
+import base64
+import io
+import json
 from pathlib import Path
 import threading
 from typing import Callable
@@ -24,6 +27,17 @@ from services.excel_service import ExcelService
 from services.pairing_service import DeviceInfo, PairingService, PendingApproval
 
 DEFAULT_PORT = 18765  # 8765는 일부 환경에서 타 앱이 점유한다
+
+
+def pairing_qr_png_base64(payload: dict) -> str:
+    """페어링 페이로드를 compact JSON QR PNG(base64)로 인코딩한다(휴대폰 앱이 읽는 형식)."""
+    import qrcode
+
+    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    image = qrcode.make(data)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
 class PhoneLinkService:

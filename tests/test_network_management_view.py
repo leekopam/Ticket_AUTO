@@ -7,12 +7,13 @@ import unittest
 
 from models.order_model import Order
 from services.pairing_service import DeviceInfo, PendingApproval
-from views.network_management_view import (
+from viewmodels.network_viewmodel import (
     build_device_history,
     build_network_view_state,
     build_ops_device_counts,
 )
-from views.work_log_flet_view import _ops_record_order_id, build_ops_index
+from viewmodels.order_rules import ops_record_order_id as _ops_record_order_id
+from views.work_log_flet_view import build_ops_index
 
 
 def _device(
@@ -287,10 +288,8 @@ class QualityLabelCoverageTest(unittest.TestCase):
 
     def test_every_service_status_has_label_and_color(self) -> None:
         from services import internet_quality_service as svc
-        from views.network_management_view import (
-            _QUALITY_STATE_COLORS,
-            _QUALITY_STATE_LABELS,
-        )
+        from viewmodels.network_viewmodel import QUALITY_STATE_LABELS as _QUALITY_STATE_LABELS
+        from views.network_management_view import _QUALITY_STATE_COLORS
 
         statuses = {
             value

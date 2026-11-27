@@ -21,6 +21,7 @@ import threading
 logger = logging.getLogger(__name__)
 
 from backend.logging_setup import setup_file_logging
+from viewmodels.order_rules import split_order_goods
 from backend.composition import (
     create_phone_link_service,
     create_runtime_app_factory,
@@ -246,39 +247,6 @@ def build_order_search_signature(
             for order in orders
         ),
     )
-
-
-def split_order_goods(
-    goods: list[str] | None,
-    ticket_names: list[str] | set[str],
-) -> tuple[list[str], list[str]]:
-    """Split goods into general and ticket buckets with a shared matching rule."""
-    normalized_ticket_names = {
-        (name or "").strip().lower()
-        for name in ticket_names
-        if (name or "").strip()
-    }
-    general_goods: list[str] = []
-    ticket_goods: list[str] = []
-
-    for item in goods or []:
-        clean_item = (item or "").strip()
-        if not clean_item:
-            continue
-        normalized_item = clean_item.lower()
-        if " x" in normalized_item:
-            normalized_item = normalized_item.rsplit(" x", 1)[0].strip()
-
-        is_ticket = normalized_item in normalized_ticket_names
-        if not is_ticket and normalized_ticket_names:
-            is_ticket = any(ticket_name in normalized_item for ticket_name in normalized_ticket_names)
-
-        if is_ticket:
-            ticket_goods.append(clean_item)
-        else:
-            general_goods.append(clean_item)
-
-    return general_goods, ticket_goods
 
 
 def should_refresh_search_results_from_watch(
@@ -2903,13 +2871,12 @@ class DashboardFletView:
 
         # 네트워크 관리 탭 — 페어링 기기 목록, 연결 상태, 이름 변경/차단
         from services.internet_quality_service import InternetQualityMonitor
+        from viewmodels.network_viewmodel import build_device_history, build_network_view_state
         from views.network_management_view import (
             apply_internet_quality,
             apply_network_view_state,
-            build_device_history,
             build_history_item_control,
             build_network_panel,
-            build_network_view_state,
         )
 
         quality_monitor = InternetQualityMonitor(
