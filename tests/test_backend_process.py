@@ -67,6 +67,22 @@ class BackendProcessTest(unittest.TestCase):
 
             process.stdin.close()  # Electron이 사라진 상황
             self.assertEqual(process.wait(timeout=EXIT_TIMEOUT_SEC), 0)
+            # 종료 중 치명 오류(표준입력 잠금 등)가 없어야 한다.
+            self.assertNotIn("Fatal Python error", process.stderr.read())
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+    def test_shutdown_request_exits_cleanly_within_grace_period(self) -> None:
+        process = _start_backend("process-test-token")
+        try:
+            port = int(_read_line_with_timeout(process, READY_TIMEOUT_SEC).split()[1])
+            headers = {"Authorization": "Bearer process-test-token"}
+            httpx.post(f"http://127.0.0.1:{port}/local/v1/system/shutdown", headers=headers, timeout=5)
+            # Electron은 5초 기다린 뒤 강제 종료하므로 그 안에 스스로 끝나야 한다.
+            self.assertEqual(process.wait(timeout=5), 0)
+            self.assertNotIn("Fatal Python error", process.stderr.read())
         finally:
             if process.poll() is None:
                 process.kill()

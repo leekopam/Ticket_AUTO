@@ -15,12 +15,15 @@ import time
 
 import uvicorn
 
-from backend.composition import create_runtime_manager
+from backend.composition import create_phone_link_service, create_runtime_manager
 from backend.events import EventHub
 from backend.local_api import create_local_api_app
 from backend.logging_setup import setup_file_logging
 from backend.process_job import join_kill_on_close_job
-from project_paths import resolve_project_path
+from backend.setup_api import create_setup_router
+from project_paths import ensure_managed_data_file, resolve_project_path
+from services.excel_service import ExcelService
+from services.internet_quality_service import InternetQualityMonitor
 from services.receipt_settings_store import ReceiptSettingsStore
 
 logger = logging.getLogger(__name__)
@@ -29,6 +32,7 @@ TOKEN_ENV = "TICKET_AUTO_LOCAL_TOKEN"
 LOOPBACK_HOST = "127.0.0.1"
 READY_PREFIX = "READY"
 READY_POLL_SEC = 0.05
+GRACEFUL_SHUTDOWN_SEC = 2
 
 
 def bind_loopback_socket() -> socket.socket:
@@ -41,8 +45,11 @@ def bind_loopback_socket() -> socket.socket:
 def watch_stdin_close(on_close) -> threading.Thread:
     """부모(Electron)가 사라져 표준입력이 끝나면 on_close를 부른다."""
     def _watch() -> None:
+        # sys.stdin(버퍼) 대신 파일 디스크립터를 직접 읽는다. 버퍼 잠금을 쥔 채 막혀 있으면
+        # 인터프리터 종료 시 "could not acquire lock for <stdin>" 치명 오류로 프로세스가 죽는다.
         try:
-            while sys.stdin.buffer.read(1024):
+            fd = sys.stdin.fileno()
+            while os.read(fd, 1024):
                 pass
         except (OSError, ValueError, AttributeError):
             logger.warning("표준입력 감시 실패, 부모 종료 감지 불가", exc_info=True)
@@ -53,6 +60,23 @@ def watch_stdin_close(on_close) -> threading.Thread:
     thread = threading.Thread(target=_watch, name="stdin-watch", daemon=True)
     thread.start()
     return thread
+
+
+class CurrentExcel:
+    """현재 행사 명단 파일의 ExcelService. 파일이 바뀌면 새로 만들고, 같으면 조회 캐시를 재사용한다."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._path = ""
+        self._service: ExcelService | None = None
+
+    def __call__(self) -> ExcelService:
+        path = str(ensure_managed_data_file())
+        with self._lock:
+            if self._service is None or path != self._path:
+                self._service = ExcelService(path)
+                self._path = path
+            return self._service
 
 
 def _use_utf8_stdio() -> None:
@@ -72,8 +96,9 @@ def main() -> int:
         print(f"{TOKEN_ENV} 환경변수가 필요합니다.", file=sys.stderr)
         return 2
 
-    settings = ReceiptSettingsStore(str(resolve_project_path(".runtime/receipt_settings.json"))).load()
-    runtime_manager = create_runtime_manager(camera_index=settings.camera_index)
+    settings_store = ReceiptSettingsStore(str(resolve_project_path(".runtime/receipt_settings.json")))
+    runtime_manager = create_runtime_manager(camera_index=settings_store.load().camera_index)
+    phone_link = create_phone_link_service(runtime_manager)
     hub = EventHub()
     runtime_manager.subscribe(
         lambda state, message, timestamp: hub.publish(
@@ -96,8 +121,23 @@ def main() -> int:
         hub=hub,
         snapshot_provider=lambda: {"runtime": {"state": runtime_manager.state}},
         request_shutdown=request_shutdown,
+        routers=(
+            create_setup_router(
+                phone_link=phone_link,
+                excel_provider=CurrentExcel(),
+                ticket_names_provider=lambda: list(settings_store.load().ticket_product_names or []),
+                quality_monitor=InternetQualityMonitor(
+                    log_path=str(resolve_project_path(".runtime/internet_quality_log.jsonl"))
+                ),
+                hub=hub,
+            ),
+        ),
     )
-    config = uvicorn.Config(app, log_level="warning", access_log=False, log_config=None)
+    # 열린 이벤트·카메라 WebSocket 때문에 종료가 늘어지지 않게 정상 종료 대기에 상한을 둔다.
+    config = uvicorn.Config(
+        app, log_level="warning", access_log=False, log_config=None,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SEC,
+    )
     server = uvicorn.Server(config)
     server_holder["server"] = server
 
@@ -114,6 +154,7 @@ def main() -> int:
     try:
         server.run(sockets=[sock])
     finally:
+        phone_link.stop()
         runtime_manager.stop()
         logger.info("백엔드 종료 완료 job=%s", "on" if job_joined else "off")
     return 0

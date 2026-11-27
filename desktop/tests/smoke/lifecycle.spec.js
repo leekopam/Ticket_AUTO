@@ -1,7 +1,12 @@
 'use strict';
 const { test, expect, _electron: electron } = require('@playwright/test');
 const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
+
+const DESKTOP_LOG = path.join(__dirname, '..', '..', '..', '.runtime', 'desktop.log');
+const logSize = () => (fs.existsSync(DESKTOP_LOG) ? fs.statSync(DESKTOP_LOG).size : 0);
+const logSince = (offset) => (fs.existsSync(DESKTOP_LOG) ? fs.readFileSync(DESKTOP_LOG).subarray(offset).toString('utf8') : '');
 
 const APP_DIR = path.join(__dirname, '..', '..');
 const BACKEND_EXIT_TIMEOUT_MS = 20000;
@@ -32,8 +37,13 @@ test('시작하면 백엔드에 연결되어 운영 상태를 보여 주고, 닫
   await expect(page.locator('body')).toHaveAttribute('data-view', 'orders');
 
   expect(backendProcessCount(electronPid)).toBe(1);
+  const logOffset = logSize();
   await app.close();
   await expectBackendGone(electronPid);
+  // 강제 종료 없이 정상 종료되어야 한다(열린 WebSocket·표준입력 잠금 회귀 방지).
+  const log = logSince(logOffset);
+  expect(log).not.toContain('정상 종료 시간 초과');
+  expect(log).not.toContain('Fatal Python error');
 });
 
 test('Electron이 비정상 종료되어도 백엔드가 스스로 끝난다', async () => {

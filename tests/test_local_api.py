@@ -73,8 +73,24 @@ class RequestGuardTest(LocalApiTestBase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.json()["error"]["code"], "FORBIDDEN_ORIGIN")
 
-    def test_no_cors_headers_are_sent(self) -> None:
+    def test_cors_is_allowed_only_for_app_origin(self) -> None:
         response = self.client.get("/local/v1/system/health", headers=APP_HEADERS)
+        self.assertEqual(response.headers["access-control-allow-origin"], APP_ORIGIN)
+        without_origin = self.client.get("/local/v1/system/health", headers=AUTH)
+        self.assertNotIn("access-control-allow-origin", without_origin.headers)
+
+    def test_app_preflight_is_answered_without_token(self) -> None:
+        response = self.client.options(
+            "/local/v1/setup",
+            headers={"Origin": APP_ORIGIN, "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization"},
+        )
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.headers["access-control-allow-origin"], APP_ORIGIN)
+        self.assertIn("Authorization", response.headers["access-control-allow-headers"])
+
+    def test_web_page_preflight_is_refused(self) -> None:
+        response = self.client.options("/local/v1/setup", headers={"Origin": "https://evil.example"})
+        self.assertEqual(response.status_code, 403)
         self.assertNotIn("access-control-allow-origin", response.headers)
 
 

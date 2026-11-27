@@ -2,7 +2,8 @@
 
 127.0.0.1에서만 열리며 모든 요청을 세 가지로 검사한다.
 1) 실행마다 새로 만든 토큰  2) Host가 이 PC 주소인지(DNS 재바인딩 차단)
-3) Origin이 앱 전용 프로토콜인지. CORS 헤더는 보내지 않는다.
+3) Origin이 앱 전용 프로토콜인지. CORS는 앱 출처(app://ticket) 하나에만 허용한다
+   (화면 출처와 API 주소가 달라 브라우저가 허용 응답을 요구한다. 와일드카드 금지).
 휴대폰용 LAN API(services/api_v1_server.py)와 앱·포트·인증을 섞지 않는다.
 """
 from __future__ import annotations
@@ -12,8 +13,8 @@ import hmac
 import logging
 from typing import Callable
 
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse, Response
 
 from backend.camera_stream import FrameBroadcaster
 from backend.events import EventHub
@@ -44,6 +45,14 @@ def _bearer(header_value: str) -> str:
     return value.strip() if scheme.lower() == "bearer" else ""
 
 
+CORS_HEADERS = {
+    "Access-Control-Allow-Methods": "GET, POST",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    "Access-Control-Max-Age": "600",
+    "Vary": "Origin",
+}
+
+
 def _is_trusted_origin(origin: str | None) -> bool:
     # Electron 화면은 항상 Origin을 보낸다. Origin이 없는 요청은 백엔드 감시(main 프로세스)뿐이다.
     return origin is None or origin == APP_ORIGIN
@@ -57,6 +66,7 @@ def create_local_api_app(
     snapshot_provider: Callable[[], dict],
     request_shutdown: Callable[[], None],
     camera: FrameBroadcaster | None = None,
+    routers: tuple[APIRouter, ...] = (),
 ) -> FastAPI:
     app = FastAPI(title="Ticket_AUTO Local API", docs_url=None, redoc_url=None, openapi_url=None)
     hosts = allowed_hosts(port)
@@ -65,11 +75,24 @@ def create_local_api_app(
     async def guard(request: Request, call_next):
         if request.headers.get("host", "") not in hosts:
             return error_response("FORBIDDEN_HOST", "허용되지 않은 주소입니다.", 403)
-        if not _is_trusted_origin(request.headers.get("origin")):
+        origin = request.headers.get("origin")
+        if not _is_trusted_origin(origin):
             return error_response("FORBIDDEN_ORIGIN", "허용되지 않은 요청 출처입니다.", 403)
+        from_app = origin == APP_ORIGIN
+        if request.method == "OPTIONS" and from_app:
+            # 사전 요청에는 토큰이 실리지 않는다. 출처·주소 확인만으로 허용 범위를 알려 준다.
+            return Response(status_code=204, headers={"Access-Control-Allow-Origin": APP_ORIGIN, **CORS_HEADERS})
         if not _token_matches(token, _bearer(request.headers.get("authorization", ""))):
-            return error_response("UNAUTHORIZED", "인증 토큰이 없거나 올바르지 않습니다.", 401)
-        return await call_next(request)
+            response = error_response("UNAUTHORIZED", "인증 토큰이 없거나 올바르지 않습니다.", 401)
+        else:
+            response = await call_next(request)
+        if from_app:
+            response.headers["Access-Control-Allow-Origin"] = APP_ORIGIN
+            response.headers["Vary"] = "Origin"
+        return response
+
+    for router in routers:  # 화면별 API(연결·주문 등). 위 검사 미들웨어를 함께 거친다.
+        app.include_router(router)
 
     @app.get(f"{API_PREFIX}/system/health")
     def health() -> dict:

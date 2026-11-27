@@ -9,3 +9,11 @@
 .operation[data-state]:not([data-state=RUNNING]) { color:var(--c-text-2); background:var(--c-bg); }
 .operation[data-state=RECOVERING],.operation[data-state=STARTING],.operation[data-state=STOPPING] { color:var(--c-warning-tint-text); background:var(--c-warning-tint); }
 .operation[data-state=ERROR],.operation[data-state=OFFLINE] { color:var(--c-danger-tint-text); background:var(--c-danger-tint); }
+/* 연결 화면: 품질 상태 점 색, 위험 버튼, 작업 결과 오류, 확인 창 */
+.network-status.is-warning::before { background:var(--c-warning); }
+.network-status.is-danger::before { background:var(--c-danger); }
+.btn.danger { background:var(--c-danger); color:#FFFFFF; border-color:var(--c-danger); }
+[role=status].is-error { color:var(--c-danger-tint-text); }
+dialog.confirm-dialog[open] { grid-template-rows:auto auto auto; }
+dialog.confirm-dialog .net-tools { justify-content:flex-end; }
+#pair-code { image-rendering:pixelated; background:#FFFFFF; }
