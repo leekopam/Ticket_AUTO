@@ -1,14 +1,13 @@
 """PC 화면용 로컬 API 계약 테스트: 검사 3종, 스냅샷, 이벤트, 종료."""
 from __future__ import annotations
 
-import asyncio
 import threading
 import unittest
 
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from backend.events import RESYNC_EVENT, SUBSCRIBER_QUEUE_MAX, EventHub
+from backend.events import RESYNC_EVENT, SUBSCRIBER_QUEUE_MAX, EventHub, _deliver, _Subscriber
 from backend.local_api import (
     APP_ORIGIN,
     WS_CLOSE_FORBIDDEN,
@@ -112,33 +111,18 @@ class EventSocketTest(LocalApiTestBase):
         self.assertEqual(ctx.exception.code, WS_CLOSE_FORBIDDEN)
 
 
-class EventHubOverflowTest(unittest.IsolatedAsyncioTestCase):
-    async def test_overflow_replaces_backlog_with_single_resync(self) -> None:
-        hub = EventHub()
-        subscriber = hub.subscribe()
-        last_seq = 0
-        for index in range(SUBSCRIBER_QUEUE_MAX + 5):
-            last_seq = hub.publish("orders.changed", {"n": index})
+class EventHubOverflowTest(unittest.TestCase):
+    def test_overflow_replaces_backlog_with_single_resync(self) -> None:
+        # 전달 함수만 직접 호출해 이벤트 루프 실행 순서에 영향받지 않게 한다.
+        subscriber = _Subscriber(loop=None)
+        for seq in range(1, SUBSCRIBER_QUEUE_MAX + 6):
+            _deliver(subscriber, {"type": "orders.changed", "seq": seq, "data": {}})
 
-        messages = await _drain_until_seq(subscriber.queue, last_seq)
-
-        types = [m["type"] for m in messages]
-        self.assertIn(RESYNC_EVENT, types)
-        self.assertLess(len(messages), SUBSCRIBER_QUEUE_MAX)
-
-
-async def _drain_until_seq(queue: asyncio.Queue, last_seq: int, timeout_sec: float = 2.0) -> list[dict]:
-    """다른 스레드 전달(call_soon_threadsafe)이 모두 처리될 때까지 큐를 비운다."""
-    messages: list[dict] = []
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout_sec
-    while loop.time() < deadline:
-        await asyncio.sleep(0.01)
-        while not queue.empty():
-            messages.append(queue.get_nowait())
-        if messages and messages[-1]["seq"] == last_seq:
-            return messages
-    raise AssertionError(f"마지막 seq {last_seq}까지 전달되지 않음: {messages[-3:]}")
+        messages = []
+        while not subscriber.queue.empty():
+            messages.append(subscriber.queue.get_nowait())
+        self.assertEqual(messages[0]["type"], RESYNC_EVENT)
+        self.assertEqual([m["seq"] for m in messages], list(range(SUBSCRIBER_QUEUE_MAX + 1, SUBSCRIBER_QUEUE_MAX + 6)))
 
 
 if __name__ == "__main__":

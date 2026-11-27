@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$SpecPath = "build_support\specs\Ticket_AUTO_flat.spec",
     [switch]$SkipTests,
