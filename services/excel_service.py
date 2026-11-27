@@ -13,6 +13,8 @@ import time
 import uuid
 from datetime import datetime
 
+from dataclasses import dataclass, replace
+
 from openpyxl import load_workbook
 
 from models.order_model import Order
@@ -46,6 +48,68 @@ _WRITE_RETRY_DELAY_SEC = 0.2
 _WORKBOOK_WRITE_LOCK = threading.RLock()  # ponytail: 전역 직렬화; 파일별 동시 쓰기가 필요해지면 경로별 락으로 교체
 
 
+@dataclass(frozen=True)
+class _SheetSnapshot:
+    """데이터 시트의 헤더와 값(2행부터). 파일이 바뀌기 전까지 재사용한다."""
+
+    headers: dict[str, int]
+    rows: tuple[tuple, ...]
+
+
+@dataclass(frozen=True)
+class _OrderColumns:
+    """주문 조회에 쓰는 열 위치(1부터, 없으면 None)와 행 → Order 변환."""
+
+    service: "ExcelService"
+    order: int | None
+    name: int | None
+    phone: int | None
+    seat: int | None
+    received: int | None
+    processing_time: int | None
+    status: int | None
+    progress_status: int | None
+    goods: tuple
+
+    @classmethod
+    def from_headers(
+        cls,
+        headers: dict[str, int],
+        service: "ExcelService",
+        *,
+        name_headers: tuple[str, ...] = ("주문자명", "수령자명"),
+        phone_headers: tuple[str, ...] = ("주문자연락처", "수령자연락처"),
+    ) -> "_OrderColumns":
+        find = service._find_col
+        return cls(
+            service=service,
+            order=find(headers, ("주문번호",)),
+            name=find(headers, name_headers),
+            phone=find(headers, phone_headers),
+            seat=find(headers, ("좌석번호",)),
+            received=find(headers, (RECEIPT_HEADER,)),
+            processing_time=find(headers, (PROCESSING_TIME_HEADER,)),
+            status=find(headers, (ORDER_STATUS_HEADER,)),
+            progress_status=find(headers, (SOURCE_PROGRESS_STATUS_HEADER,)),
+            goods=tuple(service._parse_goods_cols(headers)),
+        )
+
+    def text(self, row: tuple, col: int | None) -> str:
+        return str(self.service._cell(row, col)).strip() if col else ""
+
+    def order_from_row(self, row: tuple) -> Order:
+        return Order(
+            order_number=self.text(row, self.order),
+            name=self.text(row, self.name),
+            phone=self.text(row, self.phone),
+            seat=self.text(row, self.seat),
+            goods=self.service._build_goods_list(row, list(self.goods)),
+            received_at=self.text(row, self.received),
+            processing_time=self.text(row, self.processing_time),
+            order_status=self.service._resolve_order_status(row, self.status, self.progress_status),
+        )
+
+
 def _synchronized(fn):
     """쓰기 메서드를 서비스 단위 락으로 직렬화한다."""
 
@@ -64,6 +128,11 @@ class ExcelService:
         else:
             self._file_path = str(resolve_project_path(file_path))
         self._write_lock = _WORKBOOK_WRITE_LOCK
+        # 조회용 캐시: (수정 시각 ns, 크기)가 같으면 파일을 다시 읽지 않는다.
+        # 사람이 엑셀로 직접 고쳐도 수정 시각이 바뀌므로 다음 조회에서 다시 읽힌다.
+        self._snapshot_lock = threading.Lock()
+        self._snapshot_key: tuple[int, int] | None = None
+        self._snapshot: _SheetSnapshot | None = None
 
     def search_orders(self, keyword: str = "") -> list[Order]:
         """주문번호/이름/연락처로 부분 일치 검색. 빈 키워드면 전체 반환(최대 200건)."""
@@ -75,56 +144,43 @@ class ExcelService:
 
     def _search_orders(self, keyword: str, max_results: int | None) -> list[Order]:
         keyword = keyword.strip()
-        results: list[Order] = []
+        snapshot = self._read_snapshot()
+        columns = _OrderColumns.from_headers(snapshot.headers, self)
+        if not columns.order:
+            return []
 
+        results: list[Order] = []
+        for row in snapshot.rows:
+            order = columns.order_from_row(row)
+            if not order.order_number:
+                continue
+            if keyword and not any(keyword in field for field in (order.order_number, order.name, order.phone)):
+                continue
+            results.append(order)
+            if max_results is not None and len(results) >= max_results:
+                break
+        return results
+
+    def _read_snapshot(self) -> _SheetSnapshot:
+        """파일이 바뀌었을 때만 데이터 시트를 다시 읽는다. 읽기 실패는 예외로 전파한다."""
+        stat = os.stat(self._file_path)
+        key = (stat.st_mtime_ns, stat.st_size)
+        with self._snapshot_lock:
+            if self._snapshot is not None and self._snapshot_key == key:
+                return self._snapshot
         workbook = load_workbook(self._file_path, read_only=True, data_only=True)
         try:
             ws = self._data_sheet(workbook)
-            headers = self._read_headers(ws)
-
-            order_col = self._find_col(headers, ("주문번호",))
-            if not order_col:
-                return results
-
-            name_col = self._find_col(headers, ("주문자명", "수령자명"))
-            phone_col = self._find_col(headers, ("주문자연락처", "수령자연락처"))
-            seat_col = self._find_col(headers, ("좌석번호",))
-            received_col = self._find_col(headers, (RECEIPT_HEADER,))
-            processing_time_col = self._find_col(headers, (PROCESSING_TIME_HEADER,))
-            status_col = self._find_col(headers, (ORDER_STATUS_HEADER,))
-            progress_status_col = self._find_col(headers, (SOURCE_PROGRESS_STATUS_HEADER,))
-            goods_cols = self._parse_goods_cols(headers)
-
-            for row in ws.iter_rows(min_row=2, values_only=True):
-                order_number_val = str(self._cell(row, order_col)).strip()
-                if not order_number_val:
-                    continue
-
-                name_val = str(self._cell(row, name_col)).strip() if name_col else ""
-                phone_val = str(self._cell(row, phone_col)).strip() if phone_col else ""
-
-                if keyword and not any(
-                    keyword in field for field in (order_number_val, name_val, phone_val)
-                ):
-                    continue
-
-                goods_list = self._build_goods_list(row, goods_cols)
-                results.append(Order(
-                    order_number=order_number_val,
-                    name=name_val,
-                    phone=phone_val,
-                    seat=str(self._cell(row, seat_col)).strip() if seat_col else "",
-                    goods=goods_list,
-                    received_at=str(self._cell(row, received_col)).strip() if received_col else "",
-                    processing_time=str(self._cell(row, processing_time_col)).strip() if processing_time_col else "",
-                    order_status=self._resolve_order_status(row, status_col, progress_status_col),
-                ))
-                if max_results is not None and len(results) >= max_results:
-                    break
-
-            return results
+            snapshot = _SheetSnapshot(
+                headers=self._read_headers(ws),
+                rows=tuple(ws.iter_rows(min_row=2, values_only=True)),
+            )
         finally:
             workbook.close()
+        with self._snapshot_lock:
+            self._snapshot_key = key
+            self._snapshot = snapshot
+        return snapshot
 
     def has_order_column(self) -> bool:
         """가져올 파일이 주문 검색에 필요한 주문번호 헤더를 갖췄는지 확인한다."""
@@ -136,44 +192,15 @@ class ExcelService:
 
     def find_order(self, order_number: str) -> Order | None:
         """Find order by order_number."""
-        workbook = load_workbook(self._file_path, read_only=True, data_only=True)
-        try:
-            ws = self._data_sheet(workbook)
-            headers = self._read_headers(ws)
-
-            order_col = self._find_col(headers, ("주문번호",))
-            if not order_col:
-                return None
-
-            name_col = self._find_col(headers, ("주문자명", "수령자명"))
-            phone_col = self._find_col(headers, ("주문자연락처", "수령자연락처"))
-            seat_col = self._find_col(headers, ("좌석번호",))
-            received_col = self._find_col(headers, (RECEIPT_HEADER,))
-            processing_time_col = self._find_col(headers, (PROCESSING_TIME_HEADER,))
-            status_col = self._find_col(headers, (ORDER_STATUS_HEADER,))
-            progress_status_col = self._find_col(headers, (SOURCE_PROGRESS_STATUS_HEADER,))
-
-            goods_cols = self._parse_goods_cols(headers)
-
-            for row in ws.iter_rows(min_row=2, values_only=True):
-                current_order = self._cell(row, order_col)
-                if str(current_order).strip().upper() != order_number.upper():
-                    continue
-
-                return Order(
-                    order_number=order_number,
-                    name=str(self._cell(row, name_col)).strip() if name_col else "",
-                    phone=str(self._cell(row, phone_col)).strip() if phone_col else "",
-                    seat=str(self._cell(row, seat_col)).strip() if seat_col else "",
-                    goods=self._build_goods_list(row, goods_cols),
-                    received_at=str(self._cell(row, received_col)).strip() if received_col else "",
-                    processing_time=str(self._cell(row, processing_time_col)).strip() if processing_time_col else "",
-                    order_status=self._resolve_order_status(row, status_col, progress_status_col),
-                )
-
+        snapshot = self._read_snapshot()
+        columns = _OrderColumns.from_headers(snapshot.headers, self)
+        if not columns.order:
             return None
-        finally:
-            workbook.close()
+        target = order_number.upper()
+        for row in snapshot.rows:
+            if columns.text(row, columns.order).upper() == target:
+                return replace(columns.order_from_row(row), order_number=order_number)
+        return None
 
     def find_orders_by_customer(self, name: str = "", phone: str = "") -> list[Order]:
         """Find orders by exact customer name/phone match."""
@@ -182,60 +209,32 @@ class ExcelService:
         if not normalized_name and not normalized_phone:
             return []
 
-        workbook = load_workbook(self._file_path, read_only=True, data_only=True)
-        try:
-            ws = self._data_sheet(workbook)
-            headers = self._read_headers(ws)
+        snapshot = self._read_snapshot()
+        headers = snapshot.headers
+        # 결과의 이름·연락처는 주문자 값을 쓰고, 일치 판정은 주문자·수령자 양쪽을 본다.
+        columns = _OrderColumns.from_headers(
+            headers, self, name_headers=("주문자명",), phone_headers=("주문자연락처",)
+        )
+        if not columns.order:
+            return []
+        recv_name_col = self._find_col(headers, ("수령자명",))
+        recv_phone_col = self._find_col(headers, ("수령자연락처",))
 
-            order_col = self._find_col(headers, ("주문번호",))
-            if not order_col:
-                return []
-
-            name_col = self._find_col(headers, ("주문자명",))
-            phone_col = self._find_col(headers, ("주문자연락처",))
-            recv_name_col = self._find_col(headers, ("수령자명",))
-            recv_phone_col = self._find_col(headers, ("수령자연락처",))
-            seat_col = self._find_col(headers, ("좌석번호",))
-            received_col = self._find_col(headers, (RECEIPT_HEADER,))
-            processing_time_col = self._find_col(headers, (PROCESSING_TIME_HEADER,))
-            status_col = self._find_col(headers, (ORDER_STATUS_HEADER,))
-            progress_status_col = self._find_col(headers, (SOURCE_PROGRESS_STATUS_HEADER,))
-            goods_cols = self._parse_goods_cols(headers)
-
-            matches: list[Order] = []
-            for row in ws.iter_rows(min_row=2, values_only=True):
-                order_number = str(self._cell(row, order_col)).strip()
-                if not order_number:
-                    continue
-
-                names = {
-                    str(self._cell(row, name_col)).strip() if name_col else "",
-                    str(self._cell(row, recv_name_col)).strip() if recv_name_col else "",
-                }
-                phones = {
-                    self._normalize_phone(self._cell(row, phone_col)) if phone_col else "",
-                    self._normalize_phone(self._cell(row, recv_phone_col)) if recv_phone_col else "",
-                }
-
-                name_matches = not normalized_name or normalized_name in names
-                phone_matches = not normalized_phone or normalized_phone in phones
-                if not name_matches or not phone_matches:
-                    continue
-
-                matches.append(Order(
-                    order_number=order_number,
-                    name=str(self._cell(row, name_col)).strip() if name_col else "",
-                    phone=str(self._cell(row, phone_col)).strip() if phone_col else "",
-                    seat=str(self._cell(row, seat_col)).strip() if seat_col else "",
-                    goods=self._build_goods_list(row, goods_cols),
-                    received_at=str(self._cell(row, received_col)).strip() if received_col else "",
-                    processing_time=str(self._cell(row, processing_time_col)).strip() if processing_time_col else "",
-                    order_status=self._resolve_order_status(row, status_col, progress_status_col),
-                ))
-
-            return matches
-        finally:
-            workbook.close()
+        matches: list[Order] = []
+        for row in snapshot.rows:
+            order = columns.order_from_row(row)
+            if not order.order_number:
+                continue
+            names = {order.name, columns.text(row, recv_name_col)}
+            phones = {
+                self._normalize_phone(self._cell(row, columns.phone)) if columns.phone else "",
+                self._normalize_phone(self._cell(row, recv_phone_col)) if recv_phone_col else "",
+            }
+            name_matches = not normalized_name or normalized_name in names
+            phone_matches = not normalized_phone or normalized_phone in phones
+            if name_matches and phone_matches:
+                matches.append(order)
+        return matches
 
     def find_unique_order_by_customer(self, name: str = "", phone: str = "") -> Order | None:
         matches = self.find_orders_by_customer(name=name, phone=phone)
@@ -338,27 +337,21 @@ class ExcelService:
 
     def get_received_status_map(self) -> dict[str, str]:
         """현재 파일에서 수령확인이 기록된 주문번호 → 타임스탬프 맵을 반환한다."""
-        workbook = None
         try:
-            workbook = load_workbook(self._file_path, read_only=True, data_only=True)
-            ws = self._data_sheet(workbook)
-            headers = self._read_headers(ws)
-            order_col = self._find_col(headers, ("주문번호",))
-            received_col = self._find_col(headers, (RECEIPT_HEADER,))
-            if not order_col or not received_col:
-                return {}
-            result: dict[str, str] = {}
-            for row in ws.iter_rows(min_row=2, values_only=True):
-                order_number = str(self._cell(row, order_col)).strip()
-                received = str(self._cell(row, received_col)).strip()
-                if order_number and received:
-                    result[order_number] = received
-            return result
+            snapshot = self._read_snapshot()
         except Exception:
             return {}
-        finally:
-            if workbook is not None:
-                workbook.close()
+        order_col = self._find_col(snapshot.headers, ("주문번호",))
+        received_col = self._find_col(snapshot.headers, (RECEIPT_HEADER,))
+        if not order_col or not received_col:
+            return {}
+        result: dict[str, str] = {}
+        for row in snapshot.rows:
+            order_number = str(self._cell(row, order_col)).strip()
+            received = str(self._cell(row, received_col)).strip()
+            if order_number and received:
+                result[order_number] = received
+        return result
 
     @_synchronized
     def bulk_restore_received_status(self, received_map: dict[str, str]) -> int:
@@ -451,14 +444,8 @@ class ExcelService:
 
     def get_product_names(self) -> list[str]:
         """상품 컬럼명 리스트를 반환한다 (티켓 분류 UI용)."""
-        workbook = load_workbook(self._file_path, read_only=True, data_only=True)
-        try:
-            ws = self._data_sheet(workbook)
-            headers = self._read_headers(ws)
-            goods_cols = self._parse_goods_cols(headers)
-            return [name or f"상품{idx}" for idx, _col, name in goods_cols]
-        finally:
-            workbook.close()
+        goods_cols = self._parse_goods_cols(self._read_snapshot().headers)
+        return [name or f"상품{idx}" for idx, _col, name in goods_cols]
 
     def mark_order_received(self, order_number: str, timestamp_str: str) -> bool:
         """Mark order as received and persist timestamp."""
@@ -695,6 +682,9 @@ class ExcelService:
                 raise RuntimeError("백업 파일을 생성하지 못했습니다.")
 
         os.replace(tmp_path, target)
+        with self._snapshot_lock:
+            # 수정 시각 해상도와 무관하게 저장 직후 조회는 항상 다시 읽는다.
+            self._snapshot = None
 
     @_synchronized
     def get_meta(self) -> dict[str, str]:
