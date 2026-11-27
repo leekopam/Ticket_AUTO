@@ -33,6 +33,8 @@ Python 백엔드 (화면 없는 프로세스, PyInstaller)
 - 로컬 API는 127.0.0.1에만 열고, Electron main이 실행할 때마다 만든 토큰으로만 호출한다. renderer는 `contextIsolation` 켜기, `nodeIntegration` 끄기, CSP 적용.
 - 화면 JS는 시안처럼 프레임워크 없이 ES 모듈로 시작한다. 상태가 복잡해 같은 버그가 반복될 때만 프레임워크 도입을 다시 판단한다.
 
+폴더 배치·모듈 경계·API 계약·실행 관리·테스트 계층·측정 방법은 `docs/tasks/electron-architecture.md`가 정본이다.
+
 ## 확정한 결정 (2026-11-27 검토)
 
 - PC 화면 창: Electron 유지. pywebview(WebView2)는 Python 하나로 끝나 구조가 단순하지만, PC마다 엔진 버전이 달라질 수 있어 제외.
