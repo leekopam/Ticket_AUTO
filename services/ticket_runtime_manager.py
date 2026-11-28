@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 RuntimeCallback = Callable[[str, str, str], None]
 OrderCallback = Callable[[Order], None]
+ResultCallback = Callable[[dict], None]
 
 
 @dataclass
@@ -36,6 +37,7 @@ class TicketRuntimeManager:
         self._camera_listener: Callable[[str], None] | None = None
         self._camera_status_listener: Callable[[str | None], None] | None = None
         self._order_listener: OrderCallback | None = None
+        self._result_listener: ResultCallback | None = None
         self._lock = threading.RLock()
 
     @property
@@ -106,6 +108,16 @@ class TicketRuntimeManager:
             "set_order_listener",
             listener,
             "주문 리스너 전달 실패",
+        )
+
+    def set_result_listener(self, listener: ResultCallback | None) -> None:
+        """스캔 1건의 처리 결과를 화면으로 전달할 리스너를 등록한다."""
+        with self._lock:
+            self._result_listener = listener
+        self._forward_listener_to_running_app(
+            "set_result_listener",
+            listener,
+            "결과 리스너 전달 실패",
         )
 
     def change_camera(self, new_index: int) -> None:
@@ -218,6 +230,12 @@ class TicketRuntimeManager:
                     "set_order_listener",
                     self._order_listener,
                     "주문 리스너 전달 실패",
+                )
+                self._apply_listener_safely(
+                    app,
+                    "set_result_listener",
+                    self._result_listener,
+                    "결과 리스너 전달 실패",
                 )
             except Exception as exc:
                 logger.exception("런타임 초기화 실패")

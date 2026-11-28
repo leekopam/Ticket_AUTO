@@ -88,9 +88,11 @@ class ScanApiTest(unittest.TestCase):
         roster_patch = mock.patch("backend.scan_api.ensure_managed_data_file", side_effect=lambda: self.roster_path)
         roster_patch.start()
         self.addCleanup(roster_patch.stop)
+        self.recent: list[dict] = []
         router = create_scan_router(
             runtime_manager=self.runtime, camera_service=FakeCameras(), settings_store=self.settings_store,
-            excel_provider=lambda: ExcelService(str(self.data_path)), last_result=lambda: None, publish=self.hub.publish,
+            excel_provider=lambda: ExcelService(str(self.data_path)), last_result=lambda: None,
+            recent_outcomes=lambda: self.recent, publish=self.hub.publish,
         )
         app = create_local_api_app(token="t", port=PORT, hub=self.hub, snapshot_provider=dict,
                                    request_shutdown=lambda: None, routers=(router,))
@@ -104,6 +106,12 @@ class ScanApiTest(unittest.TestCase):
         self.assertEqual([c["name"] for c in data["cameras"]], ["노트북 카메라", "USB 웹캠"])
         self.assertEqual((data["roster"]["received"], data["roster"]["pending"]), (1, 1))
         self.assertEqual(data["runtime"], "IDLE")
+
+    def test_state_includes_recent_outcomes(self) -> None:
+        """화면을 다시 열어도 최근 처리 결과가 보이도록 상태에 함께 준다."""
+        self.recent.append({"outcome": "received", "order_id": "A1_B1", "name": "김하늘", "message": "", "at": "12:00:00"})
+        data = self.client.get("/local/v1/scan", headers=HEADERS).json()
+        self.assertEqual([r["outcome"] for r in data["recent_outcomes"]], ["received"])
 
     def test_start_stop_and_camera_change_persist(self) -> None:
         self.client.post("/local/v1/scan/start", headers=HEADERS)
