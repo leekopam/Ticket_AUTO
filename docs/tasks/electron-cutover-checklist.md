@@ -10,7 +10,7 @@
 | 화면 단위 | `cd desktop && npm test` | 7 통과 |
 | 개발 실행 스모크(시작·종료·Electron 강제 종료·다섯 화면) | `cd desktop && npx playwright test` | 8 통과 |
 | 설치본 스모크(다섯 화면·새 설치 PC 빈 상태 포함) | `npm run dist` 후 `TICKET_AUTO_PACKAGED=1 npx playwright test` | 6 통과 |
-| Android | `flutter analyze`, `flutter test`, `flutter build apk --release` | 분석 0건, 81 통과·1 실패(전환 전부터 있던 연결 QR 문구 테스트), APK 69.2MB |
+| Android | `flutter analyze`, `flutter test`, `flutter build apk --release` | 분석 0건, 87 통과(2026-11-28, Android 7e5f469), APK 69.9MB |
 
 ## 2. 실기기 리허설 (사람이 확인)
 
@@ -25,7 +25,7 @@
 | 7 | 주문 검색에서 방금 주문 선택 → 영수증 재출력 | 영수증 재출력, 수령 기록·집계 변화 없음 | |
 | 8 | 영수증 편집에서 문구 하나 바꿔 저장 → 다음 스캔 | 바뀐 배치로 출력, 저장 전 미리보기와 실제 출력 일치 | |
 | 9 | 설정에서 음원 미리 듣기 | PC 스피커로 재생, 스캔 성공음 규칙대로 재생 | |
-| 10 | 연결 > 휴대폰 연결 QR 발급 → 휴대폰 2대 연결·승인 | 두 대 모두 '연결됨', Windows 방화벽 허용 창이 뜨면 허용 | |
+| 10 | 연결 > 휴대폰 연결 QR 발급 → 휴대폰 2대 연결·승인 | 두 대 모두 '연결됨', Windows 방화벽 허용 창이 뜨면 허용 | 2026-11-28 1대(S24 Ultra, Android 17) 부분 확인: 새 백엔드 LAN 서버에 페어링·승인·연결됨(응답 82ms), 주문 81건·상품 수량·연결 탭 표시. 첫 실행 '근처 기기' 권한 허용 필요. 2대 동시·Electron 화면에서의 승인은 미확인 |
 | 11 | 휴대폰으로 QR 스캔 | PC와 같은 자동 수령 흐름, 휴대폰 상품 수량 탭 숫자가 PC 미수령과 맞음 | |
 | 12 | 앱 닫기 | 작업 관리자에 `ticket_backend.exe`·Chromium이 남지 않음 | |
 | 13 | 작업 관리자에서 `Ticket_AUTO.exe` 강제 종료 | 몇 초 안에 백엔드·Chromium도 사라짐 | |
