@@ -21,6 +21,9 @@ test('티켓 확인 화면이 명단 현황과 중지 상태의 조작을 보여
     await expect(page.locator('#change-roster')).toBeHidden();
     await expect(page.locator('#camera option').first()).toBeAttached();
     await expect(page.locator('#result .order-name')).toHaveText('다음 QR 대기');
+    // 최근 처리 5건 영역: 백엔드 재시작 직후에는 빈 상태
+    await expect(page.locator('#recent-title')).toHaveText('최근 처리');
+    await expect(page.locator('#recent-empty')).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('scan-screen.png') });
     expect(errors).toEqual([]);
   } finally {

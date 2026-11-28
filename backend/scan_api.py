@@ -61,6 +61,7 @@ def create_scan_router(
     settings_store: ReceiptSettingsStore,
     excel_provider: Callable[[], ExcelService],
     last_result: Callable[[], dict | None],
+    recent_outcomes: Callable[[], list[dict]] = lambda: [],
     publish: Callable[[str, dict], int],
 ) -> APIRouter:
     router = APIRouter(prefix=PREFIX)
@@ -111,6 +112,7 @@ def create_scan_router(
             "roster": roster_state(),
             "auto_print": settings.qr_scan_auto_print_enabled,
             "last_result": last_result(),
+            "recent_outcomes": recent_outcomes(),
         }
 
     @router.post("/start")

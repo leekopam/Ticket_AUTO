@@ -13,6 +13,8 @@ import socket
 import sys
 import threading
 import time
+from collections import deque
+from datetime import datetime
 
 import uvicorn
 
@@ -117,6 +119,8 @@ def main() -> int:
     hub = EventHub()
     frames = FrameBroadcaster()
     last_result: dict[str, dict | None] = {"value": None}
+    # 최근 처리 결과 5건: 화면을 다시 열어도 유지된다(프로세스 메모리, 재시작하면 비움).
+    recent_outcomes: deque[dict] = deque(maxlen=5)
 
     def on_order(order) -> None:
         # 스캔한 주문을 화면에 알린다. 처리 결과 문구는 runtime.state 메시지로 이어서 온다.
@@ -128,7 +132,13 @@ def main() -> int:
         if frames.has_viewers:  # 보는 화면이 없으면 디코딩하지 않는다
             frames.publish(encode_frame(base64.b64decode(b64_jpeg)))
 
+    def on_result(result: dict) -> None:
+        outcome = {**result, "at": datetime.now().strftime("%H:%M:%S")}
+        recent_outcomes.appendleft(outcome)
+        hub.publish("scan.outcome", outcome)
+
     runtime_manager.set_order_listener(on_order)
+    runtime_manager.set_result_listener(on_result)
     runtime_manager.set_camera_frame_listener(on_frame)
     runtime_manager.set_camera_status_listener(lambda message: hub.publish("camera.status", {"message": message or ""}))
     runtime_manager.subscribe(
@@ -160,6 +170,7 @@ def main() -> int:
                 settings_store=settings_store,
                 excel_provider=current_excel,
                 last_result=lambda: last_result["value"],
+                recent_outcomes=lambda: list(recent_outcomes),
                 publish=hub.publish,
             ),
             create_orders_router(

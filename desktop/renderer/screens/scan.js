@@ -35,6 +35,18 @@ export function mount(root, { api, store }) {
   const canvas = el('canvas', { className: 'camera-canvas', width: 640, height: 360, 'aria-label': '카메라 미리보기' });
   const previewNote = el('span', { className: 'camera-preview-label', id: 'camera-preview-note', role: 'status' });
   const cameraFeed = el('div', { className: 'camera-feed' }, canvas, previewNote);
+  const recentList = el('ol', { className: 'recent-list', id: 'recent-scans' });
+  const recentEmpty = el('p', { className: 'info', id: 'recent-empty' }, '아직 처리한 QR이 없어요.');
+  // 결과 종류 → [배지 글자, 색, 모양·테두리 묶음, 주문을 못 찾았을 때 이름]
+  const OUTCOMES = {
+    received: ['수령 완료', 'is-success', 'success'],
+    already_processed: ['이미 처리됨', 'is-info', 'duplicate'],
+    not_found: ['주문 없음', 'is-danger', 'not-found', '명단에 없는 주문'],
+    cancelled: ['취소된 주문', 'is-danger', 'failed', '취소된 주문'],
+    needs_check: ['확인 필요', 'is-warning', 'uncertain'],
+    failed: ['처리 실패', 'is-danger', 'failed', '주문 확인 불가'],
+  };
+  const RECENT_LIMIT = 5;
   const received = el('strong', { dataset: { count: 'received' } }, '0');
   const pending = el('strong', { dataset: { count: 'pending' } }, '0');
 
@@ -57,7 +69,15 @@ export function mount(root, { api, store }) {
     el('div', { className: 'metrics', 'aria-label': '현재 행사 주문 현황' },
       el('div', { className: 'metric' }, received, el('span', {}, '수령 완료')),
       el('div', { className: 'metric' }, pending, el('span', {}, '미수령'))),
+    recentSection(),
     fieldTools);
+
+  // ── 최근 처리 ──
+  function recentSection() {
+    return el('section', { className: 'recent-scans', 'aria-labelledby': 'recent-title' },
+      el('div', { className: 'section-head' }, el('h2', { className: 'h2', id: 'recent-title' }, '최근 처리'), el('span', { className: 'info' }, `최근 ${RECENT_LIMIT}건`)),
+      el('div', { className: 'recent-body' }, recentList, recentEmpty));
+  }
 
   // ── 처리 결과 ──
   const resultStatus = el('span', { className: 'badge', id: 'result-status' }, '대기');
@@ -86,20 +106,54 @@ export function mount(root, { api, store }) {
     cameraSelect.disabled = state.runtime.state === 'STARTING' || state.runtime.state === 'STOPPING';
     cameraStatus.textContent = view.running ? (state.runtime.state === 'RUNNING' ? '다음 QR 대기' : runtimeLabel(state.runtime.state)) : '중지됨';
     if (state.runtime.message && view.lastResult) statusNote.textContent = state.runtime.message;
-    document.body.dataset.stage = state.runtime.state === 'ERROR' ? 'print-error' : view.lastResult ? 'received' : 'idle';
+    document.body.dataset.stage = view.outcomeStage || (state.runtime.state === 'ERROR' ? 'print-error' : view.lastResult ? 'processing' : 'idle');
   }
 
+  // 주문을 인식하면 판정이 올 때까지 '처리 중'으로 둔다(이미 수령된 주문도 정상처럼 보이지 않게).
   function drawResult(order) {
     view.lastResult = order;
     if (!order) return;
-    resultStatus.textContent = order.received ? '수령 완료' : '처리 중';
-    resultStatus.className = `badge ${order.received ? 'is-success' : ''}`;
+    view.outcomeStage = '';
+    document.body.dataset.stage = 'processing';
+    resultStatus.textContent = '처리 중';
+    resultStatus.className = 'badge is-warning';
+    delete resultStatus.dataset.outcome;
     resultName.textContent = order.name || '이름 없음';
     resultId.textContent = order.order_number;
     resultPhone.textContent = order.phone || '없음';
     resultContact.hidden = false;
     purchase.hidden = !order.goods_items.length;
     goodsLines.replaceChildren(...order.goods_items.map((item) => el('div', { className: 'goods-line' }, el('span', {}, item))));
+  }
+
+  function drawOutcome(outcome) {
+    const [label, tone, kind, unknownName] = OUTCOMES[outcome.outcome] || OUTCOMES.failed;
+    view.outcomeStage = kind;
+    document.body.dataset.stage = kind;
+    resultStatus.textContent = label;
+    resultStatus.className = `badge ${tone}`;
+    resultStatus.dataset.outcome = kind;
+    // 판정한 주문이 화면의 주문과 다르면(명단 없음·취소·확인 불가) 직전 손님 정보를 지운다.
+    const sameOrder = view.lastResult && outcome.order_id && view.lastResult.order_number === outcome.order_id;
+    if (!sameOrder) {
+      view.lastResult = null;
+      resultName.textContent = outcome.name || unknownName || '주문 확인 불가';
+      resultId.textContent = outcome.order_id || '';
+      resultContact.hidden = true;
+      purchase.hidden = true;
+    }
+  }
+
+  function drawRecent(items) {
+    recentList.replaceChildren(...items.slice(0, RECENT_LIMIT).map((item) => {
+      const [label, tone, kind, unknownName] = OUTCOMES[item.outcome] || OUTCOMES.failed;
+      const badge = el('span', { className: `badge ${tone}`, dataset: { outcome: kind } }, label);
+      return el('li', { className: 'recent-row' },
+        el('span', { className: 'recent-time' }, (item.at || '').slice(0, 5)),
+        el('span', { className: 'recent-name' }, item.name || unknownName || item.order_id || '주문 확인 불가'),
+        badge);
+    }));
+    recentEmpty.hidden = items.length > 0;
   }
 
   function drawScanState(s) {
@@ -118,7 +172,16 @@ export function mount(root, { api, store }) {
     focusValue.disabled = s.focus.mode !== 'manual';
     if (s.focus.value != null) { focusValue.value = String(s.focus.value); focusOutput.textContent = String(Math.round(s.focus.value)); }
     if (s.focus.manual_supported === false) fieldStatus.textContent = '수동 초점 미지원';
-    if (s.last_result) drawResult(s.last_result);
+    // 마지막 결과·최근 목록은 화면을 처음 열 때만 서버 값으로 채운다.
+    // 이후에는 이벤트로만 갱신해, 늦게 도착한 조회 응답이 새 판정을 덮지 않게 한다.
+    if (!view.restored) {
+      view.restored = true;
+      if (s.last_result) drawResult(s.last_result);
+      view.recent = s.recent_outcomes || [];
+      drawRecent(view.recent);
+      const latest = view.recent[0];
+      if (latest && (!s.last_result || latest.order_id === s.last_result.order_number || !latest.name)) drawOutcome(latest);
+    }
   }
 
   async function load() {
@@ -204,6 +267,11 @@ export function mount(root, { api, store }) {
   const off = store.subscribe((state, area) => {
     if (area === 'runtime' || area === 'connection') drawRuntime(state);
     if (area === 'scanResult') { drawResult(state.scanResult); statusNote.textContent = ''; load(); }
+    if (area === 'scanOutcome') {
+      view.recent = [state.scanOutcome, ...(view.recent || [])].slice(0, RECENT_LIMIT);
+      drawRecent(view.recent);
+      drawOutcome(state.scanOutcome);
+    }
     if (area === 'cameraStatus') cameraStatus.textContent = state.cameraStatus.message || cameraStatus.textContent;
     if (area === 'ordersChanged') load();
   });

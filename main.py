@@ -24,6 +24,7 @@ from services.browser_service import BrowserResolveResult, BrowserService, Recei
 from services.excel_service import ExcelService
 from services.receipt_print_pipeline import print_order_receipt
 from services.receipt_settings_store import ReceiptSettingsStore
+from services.scan_outcome import PHONE_STATE, classify_scan_outcome
 from services.scan_success_sound_service import ScanSuccessSoundService
 from services.ticket_debug_tools_service import TicketDebugToolsService
 from services.windows_audio_service import WindowsAudioService
@@ -118,14 +119,17 @@ class Application:
         self._camera_listener: Callable[[str], None] | None = None
         self._camera_status_listener: Callable[[str | None], None] | None = None
         self._order_listener: Callable[[Order], None] | None = None
+        self._result_listener: Callable[[dict], None] | None = None
         self._stop_requested = False
         self._relogin_requested = False
         self._control_lock = threading.Lock()
         self._phone_scans: queue.Queue[_PhoneScan] = queue.Queue()
         self._active_phone_scan: _PhoneScan | None = None
         self._last_scan_order: Order | None = None
-        self._phone_was_received = False
-        self._phone_web_already_received = False
+        self._scan_was_received = False
+        self._scan_web_already_received = False
+        self._scan_order_missing = ""
+        self._scan_order_cancelled = False
         self._last_status_message = ""
 
     def process_phone_qr(self, qr_url: str) -> dict[str, str]:
@@ -158,6 +162,10 @@ class Application:
     def set_order_listener(self, listener: Callable[[Order], None] | None) -> None:
         """QR 스캔 시 주문 정보를 외부 대시보드로 전달한다."""
         self._order_listener = listener
+
+    def set_result_listener(self, listener: Callable[[dict], None] | None) -> None:
+        """스캔 1건의 처리 결과(수령 완료·이미 처리됨·주문 없음 등)를 외부 화면으로 전달한다."""
+        self._result_listener = listener
 
     def set_status_listener(self, listener: StatusListener | None) -> None:
         """외부 대시보드에서 상태 이벤트를 구독한다."""
@@ -368,9 +376,8 @@ class Application:
 
     def _emit_order(self, order: Order) -> None:
         """주문 정보를 외부 대시보드로 전달한다."""
-        if getattr(self, "_active_phone_scan", None) is not None:
-            self._last_scan_order = order
-            self._phone_was_received = order.is_received
+        self._last_scan_order = order
+        self._scan_was_received = order.is_received
         listener = getattr(self, "_order_listener", None)
         if listener is None:
             return
@@ -378,6 +385,41 @@ class Application:
             listener(order)
         except Exception:
             logger.warning("주문 콜백 처리 실패", exc_info=True)
+
+    def _begin_scan_tracking(self) -> None:
+        self._last_scan_order = None
+        self._scan_was_received = False
+        self._scan_web_already_received = False
+        self._scan_order_missing = ""
+        self._scan_order_cancelled = False
+
+    def _judge_scan_outcome(self) -> dict[str, str]:
+        """처리가 끝난 뒤 엑셀·런타임 상태로 결과를 정한다(휴대폰 응답과 PC 화면 공용)."""
+        order = self._last_scan_order
+        latest = self._excel_service.find_order(order.order_number) if order else None
+        outcome = classify_scan_outcome(
+            ready=self._state == AppState.READY,
+            order_found=order is not None,
+            received_now=bool(latest and latest.is_received),
+            received_before=self._scan_was_received or self._scan_web_already_received,
+            missing=bool(self._scan_order_missing),
+            cancelled=self._scan_order_cancelled,
+        )
+        return {
+            "outcome": outcome,
+            "order_id": order.order_number if order else self._scan_order_missing,
+            "name": order.name if order else "",
+            "message": self._last_status_message,
+        }
+
+    def _emit_result(self, result: dict[str, str]) -> None:
+        listener = getattr(self, "_result_listener", None)
+        if listener is None:
+            return
+        try:
+            listener(result)
+        except Exception:
+            logger.warning("결과 콜백 처리 실패", exc_info=True)
 
     def _emit_status(self, state: str, message: str) -> None:
         self._last_status_message = message
@@ -635,23 +677,17 @@ class Application:
                 phone_scan = None
             if phone_scan is not None:
                 self._active_phone_scan = phone_scan
-                self._last_scan_order = None
-                self._phone_was_received = False
-                self._phone_web_already_received = False
+                self._begin_scan_tracking()
                 try:
                     self._enter_processing()
                     self._process_qr(phone_scan.qr_url, allow_auth_retry=True)
-                    order = self._last_scan_order
-                    latest = self._excel_service.find_order(order.order_number) if order else None
-                    if self._state == AppState.READY and latest and latest.is_received:
-                        state = "already_processed" if self._phone_was_received or self._phone_web_already_received else "succeeded"
-                    else:
-                        state = "needs_reconciliation" if order else "failed"
+                    judged = self._judge_scan_outcome()
                     phone_scan.result = {
-                        "state": state,
-                        "order_id": order.order_number if order else "",
-                        "message": self._last_status_message,
+                        "state": PHONE_STATE[judged["outcome"]],
+                        "order_id": judged["order_id"] if self._last_scan_order else "",
+                        "message": judged["message"],
                     }
+                    self._emit_result(judged)
                 except Exception:
                     logger.exception("휴대폰 QR 처리 실패")
                     phone_scan.result = {"state": "needs_reconciliation", "message": "PC에서 처리 상태를 확인해주세요."}
@@ -669,8 +705,10 @@ class Application:
                 self._scanner_view.set_scanning_enabled(True)
                 continue
 
+            self._begin_scan_tracking()
             self._enter_processing()
             self._process_qr(qr_url, allow_auth_retry=True)
+            self._emit_result(self._judge_scan_outcome())
 
         # 루프 탈출 원인 기록
         if not self._scanner_view.is_running():
@@ -772,10 +810,12 @@ class Application:
         if not order:
             data_path = ensure_managed_data_file()
             logger.warning("주문번호 조회 실패 order=%s file=%s", parse_result.order_number, data_path)
+            self._scan_order_missing = parse_result.order_number or "주문번호 없음"
             self._enter_error(f"주문번호를 찾을 수 없습니다: {parse_result.order_number}")
             return
 
         if (order.order_status or "").strip() in {"주문취소", "자동주문취소"}:
+            self._scan_order_cancelled = True
             self._enter_ready("취소된 주문은 수령 처리할 수 없습니다.")
             return
 
@@ -854,8 +894,7 @@ class Application:
             if not click_result.success:
                 # 웹 페이지에서 이미 수령완료 상태인 경우 엑셀에 반영하고 정상 처리
                 if click_result.error_code == "ALREADY_RECEIVED":
-                    if phone_scan:
-                        self._phone_web_already_received = True
+                    self._scan_web_already_received = True
                     received_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                     self._order_viewmodel.mark_current_order_received(received_at)
                     debug_settings = self._load_ticket_debug_settings()

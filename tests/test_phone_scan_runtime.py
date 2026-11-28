@@ -38,8 +38,8 @@ def test_phone_qr_uses_pc_loop_and_excel_result():
     app._phone_scans = queue.Queue()
     app._active_phone_scan = None
     app._last_scan_order = None
-    app._phone_was_received = False
-    app._phone_web_already_received = False
+    app._scan_was_received = False
+    app._scan_web_already_received = False
     app._last_status_message = ""
     app._status_listener = None
     app._order_listener = None
@@ -49,7 +49,7 @@ def test_phone_qr_uses_pc_loop_and_excel_result():
 
     def process(qr_url: str, allow_auth_retry: bool) -> None:
         assert qr_url == "https://witchform.com/qrcode_link.php?ticket=1"
-        app._emit_order(SimpleNamespace(order_number="AAAA_BBBB", is_received=False))
+        app._emit_order(SimpleNamespace(order_number="AAAA_BBBB", name="", is_received=False))
         app._enter_ready("수령 완료")
         app._scanner_view.running = False
 
@@ -72,8 +72,8 @@ def test_phone_qr_allowed_in_offline_scan_mode():
     app._phone_scans = queue.Queue()
     app._active_phone_scan = None
     app._last_scan_order = None
-    app._phone_was_received = False
-    app._phone_web_already_received = False
+    app._scan_was_received = False
+    app._scan_web_already_received = False
     app._last_status_message = ""
     app._status_listener = None
     app._order_listener = None
@@ -82,7 +82,7 @@ def test_phone_qr_allowed_in_offline_scan_mode():
     app._load_ticket_debug_settings = lambda: SimpleNamespace(offline_scan_mode=True)
 
     def process(qr_url: str, allow_auth_retry: bool) -> None:
-        app._emit_order(SimpleNamespace(order_number="AAAA_BBBB", is_received=False))
+        app._emit_order(SimpleNamespace(order_number="AAAA_BBBB", name="", is_received=False))
         app._enter_ready("수령 완료")
         app._scanner_view.running = False
 
@@ -105,8 +105,8 @@ def test_phone_qr_accepted_after_previous_error_state():
     app._phone_scans = queue.Queue()
     app._active_phone_scan = None
     app._last_scan_order = None
-    app._phone_was_received = False
-    app._phone_web_already_received = False
+    app._scan_was_received = False
+    app._scan_web_already_received = False
     app._last_status_message = ""
     app._status_listener = None
     app._order_listener = None
@@ -115,7 +115,7 @@ def test_phone_qr_accepted_after_previous_error_state():
     app._load_ticket_debug_settings = lambda: SimpleNamespace(offline_scan_mode=False)
 
     def process(qr_url: str, allow_auth_retry: bool) -> None:
-        app._emit_order(SimpleNamespace(order_number="AAAA_BBBB", is_received=False))
+        app._emit_order(SimpleNamespace(order_number="AAAA_BBBB", name="", is_received=False))
         app._enter_ready("수령 완료")
         app._scanner_view.running = False
 
@@ -156,3 +156,60 @@ def test_duplicate_qr_cooldown_covers_alternating_scans():
     # 쿨다운 경과 후에는 정상 스캔으로 통과한다
     app._recent_qr["qr-a"] -= 3.0
     assert app._is_duplicate_qr("qr-a") is False
+
+
+class _OneQrScanner(_Scanner):
+    """PC 카메라가 QR 하나를 읽고 멈춘다."""
+
+    def __init__(self, qr_url: str) -> None:
+        self._queue = [qr_url]
+
+    def get_next_qr(self, timeout_sec: float = 0.1):
+        if self._queue:
+            return self._queue.pop()
+        self.running = False
+        return None
+
+
+def _pc_scan_app(process, find_order):
+    app = Application.__new__(Application)
+    app._state = AppState.READY
+    app._stop_requested = False
+    app._relogin_requested = False
+    app._control_lock = threading.Lock()
+    app._phone_scans = queue.Queue()
+    app._active_phone_scan = None
+    app._last_status_message = ""
+    app._status_listener = None
+    app._order_listener = None
+    app._recent_qr = {}
+    app._qr_repeat_cooldown_sec = 3.0
+    app._scanner_view = _OneQrScanner("https://witchform.com/qrcode_link.php?ticket=9")
+    app._excel_service = SimpleNamespace(find_order=find_order)
+    app._process_qr = lambda qr_url, allow_auth_retry: process(app)
+    results: list[dict] = []
+    app.set_result_listener(results.append)
+    return app, results
+
+
+def test_pc_scan_reports_already_processed_outcome():
+    """PC 스캔도 휴대폰과 같은 판정으로 '이미 처리됨'을 화면에 알린다."""
+    def process(app):
+        app._emit_order(SimpleNamespace(order_number="AAAA_BBBB", name="김하늘", is_received=True))
+        app._enter_ready("이미 수령완료된 주문입니다 (주문정보만 표시)")
+
+    app, results = _pc_scan_app(process, lambda number: SimpleNamespace(is_received=True))
+    app._main_loop()
+    assert [r["outcome"] for r in results] == ["already_processed"]
+    assert results[0]["order_id"] == "AAAA_BBBB" and results[0]["name"] == "김하늘"
+
+
+def test_pc_scan_reports_not_found_with_order_number():
+    """명단에 없는 주문은 '주문 없음'과 QR의 주문번호를 알린다."""
+    def process(app):
+        app._scan_order_missing = "ZZZZ_9999"
+        app._enter_error("주문번호를 찾을 수 없습니다: ZZZZ_9999")
+
+    app, results = _pc_scan_app(process, lambda number: None)
+    app._main_loop()
+    assert results == [{"outcome": "not_found", "order_id": "ZZZZ_9999", "name": "", "message": "주문번호를 찾을 수 없습니다: ZZZZ_9999"}]
