@@ -123,8 +123,8 @@ Ticket_AUTO/
 | 화면은 앱 전용 프로토콜, `file://` 금지 | Electron Security §Avoid usage of the file:// protocol, protocol API(본문 확인) |
 | PyInstaller onedir | PyInstaller operating-mode(onefile은 시작이 느림, 본문 확인). 백신 오탐은 기존 빌드와 같은 조건이며 bootloader 직접 빌드는 오탐 발생 시 검토 |
 
-## 10. 아직 측정으로 정할 것
+## 10. 측정으로 정한 것 (2026-11-28, 값은 `docs/perf/baseline.md`)
 
-- 카메라 미리보기 방식(0-5).
-- 백엔드 준비 대기 20초가 실제 시작 시간에 맞는지(0-8 측정 후 조정).
-- 메모리 목표 1.5배가 현실적인지(0-8의 현재 값 측정 후 재확인).
+- 카메라 미리보기 방식(0-5): Python 카메라 유지 + JPEG 바이너리 WebSocket. 합성 프레임 지연 중앙값 11ms(목표 150ms).
+- 백엔드 준비 대기 20초(0-8): 설치본 시작~창 표시 1.42~1.65s라 20초는 그대로 둔다. 느린 PC·백신 검사로 첫 실행이 늦어지는 여유분.
+- 메모리 목표 1.5배(0-8): Working Set은 Flet 대비 +9%, Private은 −20%로 목표 안.
