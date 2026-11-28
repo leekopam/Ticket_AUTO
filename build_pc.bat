@@ -1,10 +1,27 @@
 @echo off
-rem Ticket_AUTO PC build -- creates dist\Ticket_AUTO_flat\
-rem Runs scripts\build\build_windows.ps1 (venv + deps + tests + PyInstaller)
+rem Ticket_AUTO PC build (Electron) -- creates desktop\dist\win-unpacked\Ticket_AUTO.exe
+rem 1) backend: scripts\build\build_windows.ps1 + ticket_backend.spec (venv, deps, tests, PyInstaller)
+rem 2) Electron: npm run dist (copies dist\ticket_backend into resources\backend)
+rem Options are passed to step 1 (e.g. -SkipTests, -SkipDependencyInstall).
+rem Legacy Flet build for rollback: build_pc_flet.bat
 cd /d "%~dp0"
-powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\build\build_windows.ps1" %*
-if errorlevel 1 (
-    echo [FAIL] PC build failed
-    exit /b 1
+powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\build\build_windows.ps1" -SpecPath "build_support\specs\ticket_backend.spec" %*
+if errorlevel 1 goto fail
+
+cd /d "%~dp0desktop"
+if not exist node_modules (
+    call npm ci
+    if errorlevel 1 goto fail
 )
-echo [OK] PC build done: dist\Ticket_AUTO_flat\Ticket_AUTO_flat.exe
+call npm run dist
+if errorlevel 1 goto fail
+cd /d "%~dp0"
+if not exist "desktop\dist\win-unpacked\Ticket_AUTO.exe" goto fail
+if not exist "desktop\dist\win-unpacked\resources\backend\ticket_backend.exe" goto fail
+echo [OK] PC build done: desktop\dist\win-unpacked\Ticket_AUTO.exe
+exit /b 0
+
+:fail
+cd /d "%~dp0"
+echo [FAIL] PC build failed
+exit /b 1

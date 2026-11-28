@@ -47,6 +47,19 @@ class BuildScriptContractTest(unittest.TestCase):
         self.assertIn('set "pythonpath="', source)
         self.assertIn("%~dp0build_windows.ps1", source)
 
+    def test_root_pc_build_produces_electron_package(self) -> None:
+        """루트 build_pc.bat는 새 Electron 설치본을, build_pc_flet.bat는 되돌리기용 Flet을 만든다."""
+        source = (ROOT / "build_pc.bat").read_text(encoding="utf-8-sig")
+        self.assertIn("build_support\\specs\\ticket_backend.spec", source)
+        self.assertIn("npm run dist", source)
+        self.assertIn("desktop\\dist\\win-unpacked\\Ticket_AUTO.exe", source)
+        self.assertIn("resources\\backend\\ticket_backend.exe", source)
+        self.assertNotIn("Ticket_AUTO_flat", source)
+
+        legacy = (ROOT / "build_pc_flet.bat").read_text(encoding="utf-8-sig")
+        self.assertIn("scripts\\build\\build_windows.ps1", legacy)
+        self.assertNotIn("-SpecPath", legacy)
+
     def test_setup_script_resolves_repository_root_before_installing(self) -> None:
         script = ROOT / "scripts" / "setup" / "setup_windows.bat"
         self.assertTrue(script.exists(), "scripts/setup/setup_windows.bat must exist.")
