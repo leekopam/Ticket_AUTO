@@ -108,7 +108,7 @@ Ticket_AUTO/
 
 ## 8. 빌드·배포
 
-- 전환 전까지 빌드는 두 가지다. 기존 Flet 빌드(`build_pc.bat`, 그대로 운영)와 새 빌드(Electron + 백엔드).
+- 빌드는 두 가지다(2026-11-28부터). 기본 `build_pc.bat`는 새 빌드(백엔드 PyInstaller → `npm run dist`, 결과 `desktop/dist/win-unpacked/Ticket_AUTO.exe`). 되돌리기용 기존 Flet 빌드는 `build_pc_flet.bat`(결과 `dist/Ticket_AUTO_flat/`)로, 7단계에서 함께 지운다.
 - 새 빌드: 백엔드는 기존 PyInstaller spec을 바탕으로 진입점만 `backend/app.py`로 바꾼 별도 spec(Flet 제외, `--no-shell`로 화면 없는 Chromium 제외). Electron은 electron-builder로 지금처럼 폴더째 복사하는 형태(설치 프로그램 없음)로 시작하고, 백엔드 폴더를 앱 리소스로 넣는다.
 - Electron 버전은 0-4에서 당시 안정 버전으로 고정하고, 보안 업데이트만 따라간다. 자동 업데이트 기능은 넣지 않는다(지금 운영 방식과 같음).
 

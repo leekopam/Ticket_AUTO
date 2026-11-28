@@ -35,6 +35,7 @@ QR 인식~결과 표시 시간은 5번에서 처리 로그(`.runtime/app.log`) �
 
 ## 3. 교체·되돌리기
 
+- 설치본 만들기: 저장소 루트에서 `build_pc.bat` 실행(테스트 포함, 결과 `desktop/dist/win-unpacked/` 폴더 전체). 되돌리기용 Flet 실행 파일은 `build_pc_flet.bat`.
 - 교체: 리허설 14개 항목이 모두 통과한 뒤, 행사 2주 이내가 아닐 때 운영 PC의 실행 파일을 새 설치본으로 바꾼다. 휴대폰에는 새 APK(`build/app/outputs/flutter-apk/app-release.apk`)를 설치한다.
 - 데이터 이전: 기존 Flet 설치 폴더의 `.runtime/`, `Resources/data/data.xlsx`, `Resources/templates/`를 새 설치본의 `resources/backend/` 아래 같은 위치로 복사한다(같은 형식이라 변환 없음).
 - 되돌리기: 첫 실사용 행사가 끝날 때까지 기존 Flet 설치 폴더를 지우지 않는다. 문제가 생기면 새 설치본을 닫고 기존 `Ticket_AUTO_flat.exe`를 실행한다. 데이터 형식이 같아 그대로 이어서 쓸 수 있다.
