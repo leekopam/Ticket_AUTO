@@ -2,12 +2,22 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Run Ticket_AUTO",
+      "name": "Run Ticket_AUTO (기존 Flet)",
       "type": "debugpy",
       "request": "launch",
       "program": "${workspaceFolder}\\main.py",
       "python": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
       "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      // 새 PC 화면. 백엔드(.venv 파이썬)는 Electron이 함께 띄운다.
+      "name": "Run Ticket_AUTO (Electron)",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}\\desktop",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["start"],
       "console": "integratedTerminal"
     }
   ]
