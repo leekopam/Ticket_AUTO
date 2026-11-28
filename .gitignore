@@ -24,10 +24,9 @@ docs/project-root/docs/ai-worklog/
 self_check_report.json
 .tmp_od/
 
-# 개인 에이전트 설정·작업 카드와 개인 메모 — 공유하지 않음
+# 개인 에이전트 설정·작업 카드 — 공유하지 않음
 /.claude/
 /.hermes/
-docs/portfolio-ticket-auto-tech-notes.md
 
 # === 글로벌 테스트·미디어 기본 차단 해제 — 앱 리소스는 추적 ===
 !Resources/**/*.png
