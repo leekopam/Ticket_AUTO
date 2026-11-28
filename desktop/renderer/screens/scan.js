@@ -33,9 +33,8 @@ export function mount(root, { api, store }) {
   // ── 카메라 ──
   const cameraStatus = el('span', { className: 'camera-status', id: 'camera-status' }, '대기');
   const canvas = el('canvas', { className: 'camera-canvas', width: 640, height: 360, 'aria-label': '카메라 미리보기' });
-  const caption = el('p', { className: 'camera-caption' }, 'QR을 비추면 자동으로 처리해요');
   const previewNote = el('span', { className: 'camera-preview-label', id: 'camera-preview-note', role: 'status' });
-  const cameraFeed = el('div', { className: 'camera-feed' }, canvas, caption, previewNote);
+  const cameraFeed = el('div', { className: 'camera-feed' }, canvas, previewNote);
   const received = el('strong', { dataset: { count: 'received' } }, '0');
   const pending = el('strong', { dataset: { count: 'pending' } }, '0');
 
@@ -50,8 +49,8 @@ export function mount(root, { api, store }) {
       el('label', {}, '초점 모드', focusMode),
       el('label', {}, '수동 초점 ', focusValue, focusOutput),
       fieldStatus,
-      button('위치폼 열기', () => witchform('/scan/witchform/open', '위치폼 창을 열었어요.')),
-      button('위치폼 재로그인', () => witchform('/scan/witchform/relogin', '위치폼 로그인 창을 열었어요. 로그인하면 자동으로 이어서 처리해요.'))));
+      button('위치폼 열기', () => witchform('/scan/witchform/open')),
+      button('위치폼 재로그인', () => witchform('/scan/witchform/relogin'))));
 
   const aside = el('aside', { className: 'work-aside' },
     el('section', { className: 'camera-panel' }, el('div', { className: 'section-head' }, el('span', { className: 'section-title' }, 'QR 스캔'), cameraStatus), cameraFeed),
@@ -66,7 +65,7 @@ export function mount(root, { api, store }) {
   const resultId = el('p', { className: 'order-id' });
   const resultPhone = el('span', { dataset: { phone: '' } });
   const resultContact = el('p', { className: 'order-contact', hidden: true }, '연락처 ', resultPhone);
-  const statusNote = el('p', { className: 'status-note', role: 'status' }, '운영을 시작하고 QR을 카메라에 비추세요.');
+  const statusNote = el('p', { className: 'status-note', role: 'status' });
   const goodsLines = el('div', { className: 'goods-lines', tabIndex: 0, 'aria-label': '스캔한 주문의 굿즈 목록' });
   const purchase = el('section', { className: 'purchase-items', 'aria-label': '추가 구매 상품', hidden: true }, el('h3', {}, '추가 구매 상품'), goodsLines);
   const result = el('section', { className: 'result-panel scan-result', id: 'result', 'aria-label': '처리 결과', 'aria-live': 'polite' },
@@ -118,7 +117,7 @@ export function mount(root, { api, store }) {
     focusMode.value = s.focus.mode;
     focusValue.disabled = s.focus.mode !== 'manual';
     if (s.focus.value != null) { focusValue.value = String(s.focus.value); focusOutput.textContent = String(Math.round(s.focus.value)); }
-    if (s.focus.manual_supported === false) fieldStatus.textContent = '이 카메라는 수동 초점을 지원하지 않아요.';
+    if (s.focus.manual_supported === false) fieldStatus.textContent = '수동 초점 미지원';
     if (s.last_result) drawResult(s.last_result);
   }
 
@@ -133,7 +132,7 @@ export function mount(root, { api, store }) {
   async function act(action, target, successText) {
     try {
       const outcome = await action();
-      if (successText) announce(target, successText);
+      announce(target, successText || '');
       return outcome;
     } catch (error) {
       announce(target, error.message, { error: true });
@@ -141,16 +140,16 @@ export function mount(root, { api, store }) {
     }
   }
 
-  function startRuntime() { act(() => api.post('/scan/start'), fileNote, '운영을 시작했어요. QR을 카메라에 비추세요.'); }
-  function stopRuntime() { act(() => api.post('/scan/stop'), fileNote, 'QR 대기를 멈췄어요. 수령 기록은 그대로예요.'); }
+  function startRuntime() { act(() => api.post('/scan/start'), fileNote); }
+  function stopRuntime() { act(() => api.post('/scan/stop'), fileNote); }
   function witchform(path, text) { act(() => api.post(path), fieldStatus, text); }
 
   async function refreshCameras() {
-    const outcome = await act(() => api.get('/scan/cameras'), fieldStatus, '카메라 목록을 다시 확인했어요.');
+    const outcome = await act(() => api.get('/scan/cameras'), fieldStatus);
     if (outcome) drawScanState({ ...view.state, cameras: outcome.cameras });
   }
 
-  cameraSelect.addEventListener('change', () => act(() => api.post('/scan/camera', { index: Number(cameraSelect.value) }), fieldStatus, '카메라를 바꿨어요.'));
+  cameraSelect.addEventListener('change', () => act(() => api.post('/scan/camera', { index: Number(cameraSelect.value) }), fieldStatus));
   focusMode.addEventListener('change', () => { focusValue.disabled = focusMode.value !== 'manual'; saveFocus(); });
   focusValue.addEventListener('input', () => { focusOutput.textContent = focusValue.value; });
   focusValue.addEventListener('change', saveFocus);
@@ -204,7 +203,7 @@ export function mount(root, { api, store }) {
 
   const off = store.subscribe((state, area) => {
     if (area === 'runtime' || area === 'connection') drawRuntime(state);
-    if (area === 'scanResult') { drawResult(state.scanResult); statusNote.textContent = '처리 중이에요.'; load(); }
+    if (area === 'scanResult') { drawResult(state.scanResult); statusNote.textContent = ''; load(); }
     if (area === 'cameraStatus') cameraStatus.textContent = state.cameraStatus.message || cameraStatus.textContent;
     if (area === 'ordersChanged') load();
   });

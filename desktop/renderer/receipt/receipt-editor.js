@@ -18,7 +18,7 @@
   function changeOutput() {
     const next={printer:$('receipt-printer').value,tickets:Array.from(document.querySelectorAll('[data-ticket-product]:checked'),input=>input.dataset.ticketProduct)};
     backend.saveSettings({printer_name:next.printer,ticket_product_names:next.tickets})
-      .then(()=>{output=next;draw();say('두 양식이 함께 쓰는 출력 설정을 저장했어요.');})
+      .then(()=>{output=next;draw();say('');})
       .catch(error=>{outputControls();say(error.message);});
   }
   outputControls();
@@ -121,7 +121,7 @@
     if(drag.pushed){undoStack.pop();redoStack=drag.redo;}drag=null;
     clearSnapGuides();draw();
     paper.querySelector(`[data-index="${selected}"]`)?.focus({preventScroll:true});
-    say('이동·크기 조절을 취소했어요. 입력 내용은 유지돼요.');return true;
+    say('');return true;
   }
   function snap(item,resizing,bypass) {
     clearSnapGuides();
@@ -353,7 +353,7 @@
     const isUndo=command&&key==='z'&&!event.shiftKey, isRedo=command&&(key==='y'||key==='z'&&event.shiftKey);
     if(isUndo||isRedo){event.preventDefault();(isUndo?undo:redo)();focusSelection();return;}
     if(event.key==='Delete'&&deleteSelected()){event.preventDefault();focusSelection();return;}
-    if(event.key==='Escape'&&model.items[selected]){event.preventDefault();event.stopPropagation();selected=-1;draw();paper.focus({preventScroll:true});say('선택을 해제했어요. 요소를 누르거나 목록에서 고르세요.');}
+    if(event.key==='Escape'&&model.items[selected]){event.preventDefault();event.stopPropagation();selected=-1;draw();paper.focus({preventScroll:true});say('');}
   });
   function focusSelection() { (paper.querySelector(`[data-index="${selected}"]`)||paper).focus({preventScroll:true}); }
   // QR 내용 만들기: 실제 앱 QR 생성기의 URL·Wi-Fi·안내문 유형
@@ -407,11 +407,11 @@
   $('auto-print').addEventListener('change',()=>{
     const enabled=$('auto-print').checked;
     backend.saveSettings({qr_scan_auto_print_enabled:enabled})
-      .then(()=>{model.settings.autoPrint=enabled;say('영수증 자동 출력 '+(enabled?'켜짐':'꺼짐')+' · 수령 처리는 그대로예요.');})
+      .then(()=>{model.settings.autoPrint=enabled;say('');})
       .catch(error=>{$('auto-print').checked=model.settings.autoPrint;say(error.message);});
   });
   $('visibility-tag').addEventListener('change',()=>{if(!model.items[selected])return;remember();model.items[selected].visibilityTag=$('visibility-tag').value;draw();changed('조건부 표시 변경 · 저장 전');});
-  $('receipt-sample').addEventListener('change',()=>{sample=$('receipt-sample').value;draw();say('가상 주문 조건 적용 · 편집 좌표는 유지됩니다.');});
+  $('receipt-sample').addEventListener('change',()=>{sample=$('receipt-sample').value;draw();say('');});
   $('layout-name').addEventListener('change',()=>{remember();model.name=$('layout-name').value.slice(0,100);changed('양식 이름 변경 · 저장 전');});
   const importDialog=$('import-preview-dialog'), previewPaper=$('import-preview-paper');
   let importCandidate=null;
@@ -444,7 +444,7 @@
     $('import-preview-zoom').value='fit';
     document.querySelectorAll('.receipt-menu').forEach(m=>m.open=false);
     importDialog.showModal();$('cancel-import').focus({preventScroll:true});requestAnimationFrame(previewZoom);
-    say('양식 미리보기 · 적용 전에는 현재 작업을 유지해요.');
+    say('');
   }
   $('import-preview-zoom').addEventListener('change',previewZoom);
   new ResizeObserver(previewZoom).observe(previewPaper.parentElement);
@@ -455,19 +455,19 @@
     if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
     else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
   });
-  $('cancel-import').addEventListener('click',()=>closeImport('양식 미리보기를 취소했어요. 현재 작업은 그대로예요.'));
-  importDialog.addEventListener('cancel',event=>{event.preventDefault();closeImport('양식 미리보기를 취소했어요. 현재 작업은 그대로예요.');});
+  $('cancel-import').addEventListener('click',()=>closeImport(''));
+  importDialog.addEventListener('cancel',event=>{event.preventDefault();closeImport('');});
   $('apply-import').addEventListener('click',()=>{
     if(!importCandidate)return;
     if(importCandidate.revision!==editRevision||drag){closeImport('미리보기 중 편집이 바뀌어 적용하지 않았어요. 파일을 다시 선택해주세요.');return;}
     const next=importCandidate.doc;next.settings.autoPrint=sharedPrint();remember();model=next;selected=0;
-    closeImport();draw();changed('양식을 가져왔어요. 저장 전 초안이며 직전 변경 취소로 복원할 수 있어요.');$('receipt-element').focus({preventScroll:true});
+    closeImport();draw();changed('');$('receipt-element').focus({preventScroll:true});
   });
   $('import-layout').addEventListener('change',async()=>{
     const file=$('import-layout').files[0],run=++importRequest,revision=editRevision;$('import-layout').value='';if(!file)return;
     if(importDialog.open)closeImport();
     if(file.size>5*1024*1024){say('양식은 5MB 이하 JSON 파일을 선택해주세요. 현재 배치는 유지됩니다.');return;}
-    say('양식을 확인하고 있어요. 아직 현재 배치를 바꾸지 않았어요.');
+    say('양식 확인 중');
     try {
       const raw=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
       const next=normalize(await ReceiptFormat.read(raw,model.settings));
@@ -493,7 +493,7 @@
       const blob=new Blob([JSON.stringify(doc,null,2)],{type:'application/json'});
       if(blob.size>5*1024*1024)throw Error('내보낼 양식이 5MB를 넘어요. 로고를 줄여주세요.');
       const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(snapshot.name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,80)||'D-영수증')+'.json';a.click();
-      setTimeout(()=>URL.revokeObjectURL(url),1000);say('내보내기를 요청한 시점의 양식을 다운로드했어요. 로고가 내장된 앱 호환 JSON입니다.');
+      setTimeout(()=>URL.revokeObjectURL(url),1000);say('양식을 내보냈어요.');
     } catch(error) { say((/[가-힣]/.test(error.message)?error.message:'양식을 내보내지 못했어요. 로컬 HTTP 미리보기에서 다시 시도해주세요.')+' 현재 배치는 유지됩니다.'); }
     finally { $('export-layout').disabled=false; }
   });
@@ -513,7 +513,7 @@
   $('library-save').addEventListener('click',async()=>{
     const name=$('library-name').value.trim().slice(0,100);
     if(!name){$('library-note').textContent='보관할 이름을 입력하세요.';$('library-name').focus();return;}
-    if(libraryItems?.some(e=>e.name===name)&&!await backend.confirm({title:'보관 양식 덮어쓰기',detail:`'${name}' 보관 양식을 현재 배치로 바꿔요. 이전 보관본은 되돌릴 수 없어요.`,confirmLabel:'덮어쓰기',danger:true})){$('library-note').textContent='덮어쓰기를 취소했어요.';return;}
+    if(libraryItems?.some(e=>e.name===name)&&!await backend.confirm({title:'보관 양식 덮어쓰기',detail:`'${name}' 보관 양식을 현재 배치로 바꿔요. 이전 보관본은 되돌릴 수 없어요.`,confirmLabel:'덮어쓰기',danger:true})){$('library-note').textContent='';return;}
     const doc=normalize(JSON.parse(JSON.stringify(model)));doc.name=name;
     try { await backend.library.save(name,doc);await drawLibrary(name);$('library-note').textContent=`'${name}'(으)로 보관했어요. 현재 작업과 저장 상태는 그대로예요.`; }
     catch(error) { $('library-note').textContent=error.message; }
@@ -535,7 +535,7 @@
     try {
       await backend.save(snapshot);
       if(revision===editRevision){dirty=false;try{sessionStorage.removeItem(draftKey);}catch{}}
-      hasSaved=true;updateSaveState();say('양식을 저장했어요. 다음 출력부터 이 배치를 써요.');
+      hasSaved=true;updateSaveState();say('저장했어요.');
     } catch(error) { say(error.message+' 현재 배치는 유지됩니다.'); }
     finally { $('save-receipt').disabled=false; }
   });
@@ -576,7 +576,7 @@
     const physicalHeight=Math.round(model.height/width()*model.width*100)/100,scale=model.width/25.4*96/width();
     const css=new URL('styles/receipt-editor.css',location.href).href;
     $('receipt-test-meta').textContent=`현재 ${dirty?'저장 전 초안':'배치'} · ${model.width}mm · 조건: ${$('receipt-sample').selectedOptions[0].textContent}`;
-    $('receipt-test-note').textContent=$('layout-warning').textContent||'편집 도구와 선택 테두리를 제외한 현재 배치입니다. 이 테스트는 저장·자동 출력 설정을 바꾸지 않습니다.';
+    $('receipt-test-note').textContent=$('layout-warning').textContent||'';
     $('receipt-test-print').disabled=true;
     testFrame.onload=async()=>{
       if(!testDialog.open||run!==testRun||!testFrame.contentDocument?.querySelector('#receipt-paper'))return;
@@ -590,7 +590,7 @@
   $('receipt-test-close').addEventListener('click',closeReceiptTest);
   testDialog.addEventListener('cancel',event=>{event.preventDefault();closeReceiptTest();});
   $('receipt-test-print').addEventListener('click',()=>{
-    try{testFrame.contentWindow.focus();testFrame.contentWindow.print();$('receipt-test-print').focus({preventScroll:true});$('receipt-test-note').textContent='브라우저 출력 창을 요청했습니다. 프린터에서 실제 출력됐는지 확인하세요.';}
+    try{testFrame.contentWindow.focus();testFrame.contentWindow.print();$('receipt-test-print').focus({preventScroll:true});$('receipt-test-note').textContent='';}
     catch{ $('receipt-test-note').textContent='출력 창을 열지 못했어요. 미리보기를 닫고 다시 시도하세요.'; }
   });
   updateSaveState();draw();
