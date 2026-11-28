@@ -28,7 +28,7 @@ export function mount(root, { api, store }) {
 
   // ── 인터넷 품질 ──
   const qualityStatus = el('span', { className: 'network-status', dataset: { networkStatus: '' } }, '측정 전');
-  const qualityHint = el('span', { id: 'network-hint' }, '아직 측정하지 않았어요');
+  const qualityHint = el('span', { id: 'network-hint' }, '측정 전');
   const metric = (label) => { const value = el('strong', {}, '—'); return [el('div', {}, el('span', {}, label), value), value]; };
   const [latencyBox, latency] = metric('응답 시간');
   const [jitterBox, jitter] = metric('지연 변동');
@@ -80,31 +80,31 @@ export function mount(root, { api, store }) {
 
   async function toggleServer() {
     const running = view.state?.server.running;
-    if (!running) return act('/setup/server/start', '휴대폰 연결 서버를 시작했어요.');
+    if (!running) return act('/setup/server/start', '');
     const online = view.state.counts.online;
     const ok = await confirmAction({
       title: '서버 중지',
       detail: `${online ? `현재 연결된 휴대폰이 ${online}대 있어요. ` : ''}서버를 중지하면 모든 휴대폰의 스캔 전송이 멈춰요.`,
       confirmLabel: '서버 중지',
     });
-    if (ok) await act('/setup/server/stop', '휴대폰 연결 서버를 중지했어요.');
+    if (ok) await act('/setup/server/stop', '');
   }
 
   async function regenerateCert() {
     const ok = await confirmAction({ title: '인증서 재생성', detail: '모든 휴대폰의 연결이 끊기고, 연결 QR을 다시 스캔해야 해요.', confirmLabel: '인증서 재생성', danger: true });
-    if (ok) await act('/setup/cert/regenerate', '인증서를 다시 만들었어요. 휴대폰에서 연결 QR을 다시 스캔하세요.');
+    if (ok) await act('/setup/cert/regenerate', '');
   }
 
   async function blockAll() {
     const active = (view.state?.devices || []).filter((d) => d.status_key !== 'revoked').length;
     if (!active) { announce(status, '차단할 휴대폰이 없어요.'); return; }
     const ok = await confirmAction({ title: '전체 기기 차단', detail: `등록된 휴대폰 ${active}대의 연결을 모두 차단해요.`, confirmLabel: '전체 차단', danger: true });
-    if (ok) await act('/setup/devices/block-all', '전체 휴대폰을 차단했어요.');
+    if (ok) await act('/setup/devices/block-all', '');
   }
 
   async function issueQr() {
     issueButton.disabled = true;
-    await act('/setup/pairing/qr', '새 연결 QR을 발급했어요. 휴대폰 연결 화면에서 스캔하세요.');
+    await act('/setup/pairing/qr', '');
     issueButton.disabled = false;
   }
 
@@ -137,16 +137,16 @@ export function mount(root, { api, store }) {
     const name = el('input', { className: 'input', maxLength: 20, value: device.display_name, 'aria-label': `${device.display_name} 이름` });
     const path = (action) => `/setup/devices/${encodeURIComponent(device.record_id)}/${action}`;
     const tools = el('div', { className: 'net-tools' }, name,
-      button('이름 저장', () => act(path('rename'), '기기 이름을 저장했어요.', { alias: name.value })));
+      button('이름 저장', () => act(path('rename'), '', { alias: name.value })));
     if (device.can_disconnect) tools.append(button('연결 해제', async () => {
-      if (await confirmAction({ title: '연결 해제', detail: `${device.display_name}의 연결을 끊어요. 휴대폰이 다시 접속하면 자동으로 이어져요.`, confirmLabel: '연결 해제' })) await act(path('disconnect'), '연결을 해제했어요.');
+      if (await confirmAction({ title: '연결 해제', detail: `${device.display_name}의 연결을 끊어요. 휴대폰이 다시 접속하면 자동으로 이어져요.`, confirmLabel: '연결 해제' })) await act(path('disconnect'), '');
     }));
-    if (device.can_unblock) tools.append(button('차단 해제', () => act(path('unblock'), '차단을 해제했어요. 다시 쓰려면 연결 QR을 스캔해 승인받아야 해요.')));
+    if (device.can_unblock) tools.append(button('차단 해제', () => act(path('unblock'), '')));
     if (device.can_revoke) tools.append(button('차단', async () => {
-      if (await confirmAction({ title: '차단', detail: `${device.display_name}의 연결 요청을 차단해요.`, confirmLabel: '차단', danger: true })) await act(path('block'), '기기를 차단했어요.');
+      if (await confirmAction({ title: '차단', detail: `${device.display_name}의 연결 요청을 차단해요.`, confirmLabel: '차단', danger: true })) await act(path('block'), '');
     }));
     tools.append(button('등록 제거', async () => {
-      if (await confirmAction({ title: '등록 제거', detail: '다시 사용하려면 연결 QR을 스캔해 승인받아야 해요.', confirmLabel: '등록 제거', danger: true })) await act(path('forget'), '등록을 제거했어요.');
+      if (await confirmAction({ title: '등록 제거', detail: '다시 사용하려면 연결 QR을 스캔해 승인받아야 해요.', confirmLabel: '등록 제거', danger: true })) await act(path('forget'), '');
     }));
     const historyBox = el('p', { className: 'info' });
     tools.append(button('처리 이력 보기', async () => {

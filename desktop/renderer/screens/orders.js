@@ -151,7 +151,7 @@ export function mount(root, { api, store }) {
     const o = selectedOrder();
     if (!o) return;
     trigger.disabled = true;
-    announce(actionMessage, '영수증을 출력하고 있어요.');
+    announce(actionMessage, '출력 중');
     try {
       const { copies } = await api.post(`/orders/${encodeURIComponent(o.order_number)}/reprint`);
       announce(actionMessage, `영수증 ${copies}매를 다시 출력했어요. 입장·굿즈 상태와 집계는 그대로예요.`);

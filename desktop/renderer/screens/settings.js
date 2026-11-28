@@ -5,9 +5,9 @@ import { createHeader } from '../lib/header.js';
 
 const TRIGGERS = [['always', '기본 랜덤'], ['every_n', 'N번마다'], ['specific_counts', '특정 회차']];
 const DEBUG_FLAGS = [
-  ['count_scan_success_as_processed', 'QR 인식 성공을 사운드 누적 카운트에 반영', '수령 완료 대신 인식 시점에 카운트해요. 주문의 수령 상태는 바꾸지 않아요.'],
+  ['count_scan_success_as_processed', 'QR 인식 성공을 사운드 누적 카운트에 반영', ''],
   ['play_sound_for_duplicate_received_qr', '중복 QR에도 기본 랜덤 효과음 재생', ''],
-  ['offline_scan_mode', '오프라인 스캔 테스트 모드', '다음 QR부터 인식만 확인하고 수령 기록을 바꾸지 않아요. 끄면 기존 자동 수령으로 돌아가요.'],
+  ['offline_scan_mode', '오프라인 스캔 테스트 (수령 기록 안 함)', ''],
 ];
 
 let cleanup = [];
@@ -41,7 +41,6 @@ export function mount(root, { api, store }) {
     el('label', {}, '조건', triggerField), el('label', {}, '기본 랜덤 확률 (%)', weightField),
     el('label', { id: 'sound-value-label' }, '조건값', valueField),
     el('label', { className: 'tools-check' }, activeField, '이 규칙 활성'),
-    el('p', { className: 'info' }, '기본 랜덤 확률은 활성 규칙끼리 합계 100%로 맞춰요. 같은 회차에 조건이 겹치면 특정 회차 → N번마다 → 기본 랜덤 순이에요.'),
     el('div', { className: 'tools-buttons' },
       el('button', { className: 'btn primary', type: 'submit', 'aria-controls': 'sound-list' }, '규칙 저장'),
       button('변경 취소', () => drawRuleForm(), { id: 'sound-cancel' }),
@@ -66,12 +65,11 @@ export function mount(root, { api, store }) {
     debugInputs[key] = input;
     return [el('label', { className: 'tools-check' }, input, label), help ? el('p', { className: 'info' }, help) : null];
   });
-  const testOrder = el('input', { className: 'input', id: 'test-order-id', maxLength: 16, required: true, 'aria-describedby': 'test-qr-help' });
+  const testOrder = el('input', { className: 'input', id: 'test-order-id', maxLength: 16, required: true });
   const testQrImage = el('div', { id: 'test-qr-image', className: 'tools-qr' });
   const testQrPayload = el('p', { className: 'info', id: 'test-qr-payload' });
   const testForm = el('form', { id: 'test-qr-form', className: 'tools-form' },
     el('label', {}, '테스트 주문번호', testOrder),
-    el('p', { className: 'info', id: 'test-qr-help' }, '오프라인 스캔 테스트 모드에서 카메라에 비출 주문 QR을 만들어요.'),
     el('div', { className: 'tools-buttons' }, el('button', { className: 'btn secondary', type: 'submit', 'aria-controls': 'test-qr-image' }, '테스트 QR 생성')));
   const debugSection = el('details', { id: 'debug-tools' }, el('summary', {}, '테스트 도구'), el('p', { className: 'info' }, '모두 기본 OFF'),
     debugRows, testForm, testQrImage, testQrPayload, debugStatus);
@@ -125,7 +123,7 @@ export function mount(root, { api, store }) {
     try {
       const result = await action();
       if (result?.rules) { view.sound = result; if (view.selected >= result.rules.length) view.selected = result.rules.length - 1; drawSound(); }
-      if (successText) announce(target, successText);
+      announce(target, successText || '');
       return result;
     } catch (error) {
       announce(target, error.message, { error: true });
@@ -142,7 +140,7 @@ export function mount(root, { api, store }) {
     if (!ruleForm.reportValidity()) return;
     const rule = { name: nameField.value.trim(), sound_path: sourceField.value, enabled: activeField.checked,
       weight: Number(weightField.value || 0), trigger_type: triggerField.value, trigger_value: valueField.value.trim() };
-    call(() => api.put('/settings/sound/rules', { rules: rulesWith(rule) }), '규칙을 저장했어요.');
+    call(() => api.put('/settings/sound/rules', { rules: rulesWith(rule) }), '');
   });
 
   fileInput.addEventListener('change', async () => {
@@ -157,13 +155,13 @@ export function mount(root, { api, store }) {
   });
 
   async function addBundled() {
-    const added = await call(() => api.post('/settings/sound/bundled', { sound_path: bundledChoice.value }), '프로젝트 음원을 추가했어요.');
+    const added = await call(() => api.post('/settings/sound/bundled', { sound_path: bundledChoice.value }), '');
     if (added) { view.selected = added.rules.length - 1; drawSound(); }
   }
 
   function preview() {
     const rule = selectedRule();
-    if (rule) call(() => api.post('/settings/sound/preview', { sound_path: rule.sound_path }), 'PC 스피커로 재생했어요.');
+    if (rule) call(() => api.post('/settings/sound/preview', { sound_path: rule.sound_path }), '');
   }
 
   async function removeSelected() {
@@ -172,25 +170,25 @@ export function mount(root, { api, store }) {
     if (!await confirmAction({ title: '음원 규칙 삭제', detail: `${rule.name} 규칙을 지워요. 음원 파일은 남아 다시 추가할 수 있어요.`, confirmLabel: '삭제', danger: true })) return;
     const rules = view.sound.rules.filter((_rule, index) => index !== view.selected);
     view.selected = -1;
-    call(() => api.put('/settings/sound/rules', { rules }), '규칙을 삭제했어요.');
+    call(() => api.put('/settings/sound/rules', { rules }), '');
   }
 
   async function resetRules() {
     if (!await confirmAction({ title: '음원 규칙 초기화', detail: '등록된 음원 규칙을 모두 지워요. 수령 기록·테스트 설정·누적 카운트와 음원 파일은 그대로예요.', confirmLabel: '규칙 초기화', danger: true })) return;
     view.selected = -1;
-    call(() => api.post('/settings/sound/rules-reset'), '음원 규칙을 초기화했어요.');
+    call(() => api.post('/settings/sound/rules-reset'), '');
   }
 
   async function resetCount() {
     if (!await confirmAction({ title: '사운드 카운트 초기화', detail: '수령 기록·상품 수량은 그대로예요. 사운드 특수 회차 진행만 처음부터 시작해요.', confirmLabel: '카운트만 초기화' })) return;
-    call(() => api.post('/settings/sound/count-reset'), '사운드 누적 카운트를 0으로 바꿨어요.');
+    call(() => api.post('/settings/sound/count-reset'), '');
   }
 
   async function saveDebug() {
     const body = Object.fromEntries(Object.entries(debugInputs).map(([key, input]) => [key, input.checked]));
     try {
       view.debug = await api.put('/settings/debug', body);
-      announce(debugStatus, '테스트 도구 설정을 저장했어요.');
+      announce(debugStatus, '');
     } catch (error) {
       announce(debugStatus, error.message, { error: true });
       drawDebug();
@@ -208,7 +206,7 @@ export function mount(root, { api, store }) {
       const { png_base64: png, payload } = await api.post('/settings/test-qr', { order_number: testOrder.value.trim() });
       testQrImage.replaceChildren(el('img', { src: `data:image/png;base64,${png}`, alt: `테스트 QR ${testOrder.value.trim().toUpperCase()}`, width: 180, height: 180 }));
       testQrPayload.textContent = payload;
-      announce(debugStatus, '테스트 QR을 만들었어요. 오프라인 스캔 모드에서 카메라에 비춰 보세요.');
+      announce(debugStatus, '');
     } catch (error) {
       announce(debugStatus, error.message, { error: true });
     }
