@@ -18,6 +18,9 @@ if errorlevel 1 goto fail
 cd /d "%~dp0"
 if not exist "desktop\dist\win-unpacked\Ticket_AUTO.exe" goto fail
 if not exist "desktop\dist\win-unpacked\resources\backend\ticket_backend.exe" goto fail
+rem 3) packaged self-check: QR, camera, Excel, printer, audio, browser, LAN server inside the built backend
+"desktop\dist\win-unpacked\resources\backend\ticket_backend.exe" --self-check --out "desktop\dist\selfcheck-backend.json"
+if errorlevel 1 goto fail
 echo [OK] PC build done: desktop\dist\win-unpacked\Ticket_AUTO.exe
 exit /b 0
 

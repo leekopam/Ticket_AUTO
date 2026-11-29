@@ -216,8 +216,10 @@ export function mount(root, { api, store }) {
     if (Number.isFinite(s.focus.max)) focusValue.max = String(s.focus.max);
     view.manualFocusUnsupported = s.focus.manual_supported === false;
     focusValue.disabled = s.focus.mode !== 'manual' || view.manualFocusUnsupported;
-    if (s.focus.value != null) { focusValue.value = String(s.focus.value); focusOutput.textContent = String(Math.round(s.focus.value)); }
-    if (s.focus.manual_supported === false) fieldStatus.textContent = '수동 초점 미지원';
+    // 슬라이더를 끄는 중이면 저장값으로 되돌리지 않는다.
+    if (s.focus.value != null && document.activeElement !== focusValue) { focusValue.value = String(s.focus.value); focusOutput.textContent = String(Math.round(s.focus.value)); }
+    // 미지원 안내는 처음 알게 됐을 때 한 번만 쓴다(다시 읽을 때마다 위치폼 오류 같은 다른 문구를 덮지 않게).
+    if (view.manualFocusUnsupported && !view.unsupportedNoted) { fieldStatus.textContent = '수동 초점 미지원'; view.unsupportedNoted = true; }
     // 마지막 결과·최근 목록은 화면을 처음 열 때만 서버 값으로 채운다.
     // 이후에는 이벤트로만 갱신해, 늦게 도착한 조회 응답이 새 판정을 덮지 않게 한다.
     if (!view.restored) {
@@ -248,11 +250,15 @@ export function mount(root, { api, store }) {
     }
   }
 
+  // 명단 감시로 자주 다시 읽는다. 가장 최근 요청의 응답만 그린다(늦게 온 옛 집계가 덮지 않게).
+  let loadSeq = 0;
   async function load() {
+    const seq = ++loadSeq;
     try {
-      drawScanState(await api.get('/scan'));
+      const state = await api.get('/scan');
+      if (seq === loadSeq) drawScanState(state);
     } catch (error) {
-      announce(fileNote, `티켓 확인 상태를 불러오지 못했어요. ${error.message}`, { error: true });
+      if (seq === loadSeq) announce(fileNote, `티켓 확인 상태를 불러오지 못했어요. ${error.message}`, { error: true });
     }
   }
 

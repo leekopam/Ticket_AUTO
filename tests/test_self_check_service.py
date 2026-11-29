@@ -199,3 +199,16 @@ def test_main_returns_nonzero_for_unreadable_report(compare, tmp_path):
         assert compare.main() == 1
     finally:
         sys.argv = argv
+
+
+def test_imports_fail_when_entry_point_required_module_missing(monkeypatch) -> None:
+    """진입점이 요구한 화면 모듈(Flet 앱의 flet, 백엔드의 fastapi 등)이 빠지면 패키징 누락으로 실패한다."""
+    import services.self_check_service as service
+
+    monkeypatch.setattr(service, "_required_modules", ("no_such_module_for_selfcheck",))
+    result = service._check_imports()
+    assert result.ok is False
+    assert "no_such_module_for_selfcheck" in result.detail
+
+    monkeypatch.setattr(service, "_required_modules", ("json",))
+    assert service._check_imports().ok is True

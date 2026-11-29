@@ -54,6 +54,8 @@ class BuildScriptContractTest(unittest.TestCase):
         self.assertIn("npm run dist", source)
         self.assertIn("desktop\\dist\\win-unpacked\\Ticket_AUTO.exe", source)
         self.assertIn("resources\\backend\\ticket_backend.exe", source)
+        # 빌드 끝에 설치본 백엔드로 자가 점검을 돌려 빠진 DLL·모듈을 잡는다
+        self.assertIn("ticket_backend.exe\" --self-check", source)
         self.assertNotIn("Ticket_AUTO_flat", source)
 
         legacy = (ROOT / "build_pc_flet.bat").read_text(encoding="utf-8-sig")

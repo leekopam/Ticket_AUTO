@@ -21,6 +21,7 @@ import uvicorn
 from backend.camera_stream import FrameBroadcaster, encode_frame
 from backend.composition import create_phone_link_service, create_runtime_manager
 from backend.events import EventHub
+from backend.file_watch import watch_file
 from backend.local_api import create_local_api_app
 from backend.logging_setup import setup_file_logging
 from backend.orders_api import create_orders_router
@@ -102,6 +103,11 @@ def _use_utf8_stdio() -> None:
 
 def main() -> int:
     _use_utf8_stdio()
+    if "--self-check" in sys.argv:
+        # 설치본 자가 점검: 화면 없이 주요 의존성(QR·카메라·엑셀·프린터·소리·브라우저·LAN 서버)을 한 번씩 거친다.
+        from services.self_check_service import run_self_check_cli
+
+        return run_self_check_cli(sys.argv[1:], required_modules=("fastapi", "uvicorn"))
     setup_file_logging()
     # 이후 띄우는 Chromium 등 자식은 백엔드가 어떻게 끝나든 함께 끝난다(핸들은 끝까지 유지).
     job_joined = join_kill_on_close_job()
@@ -216,6 +222,8 @@ def main() -> int:
     server_holder["server"] = server
 
     watch_stdin_close(request_shutdown)
+    # 스캔 판정을 거치지 않는 명단 변경(휴대폰 서버의 확인필요 기록, 엑셀 직접 수정)도 화면이 다시 읽게 한다.
+    watch_file(ensure_managed_data_file, lambda: hub.publish(ORDERS_CHANGED, {}))
 
     def announce_ready() -> None:
         # 서버가 실제로 받기 시작한 뒤에 준비 줄을 쓴다.
