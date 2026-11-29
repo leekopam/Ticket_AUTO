@@ -1,3 +1,5 @@
+/* hidden 속성은 클래스의 display(예: .info의 flex)보다 항상 우선한다. 화면마다 [hidden] 예외를 따로 두지 않기 위한 공통 규칙. */
+[hidden] { display: none !important; }
 /* foundation components — tokens.css(derive.py 생성물)의 변수만 쓴다.
    화면 파일은 이 클래스만 조합한다. 인라인 style·임의 값 금지. */
 
