@@ -17,6 +17,8 @@ from typing import Callable, Sequence
 logger = logging.getLogger(__name__)
 
 _SELF_CHECK_TOKEN = "selfcheck-7f2c1a"
+# 진입점별 필수 화면 모듈(run_self_check_cli가 설정). 기본값은 기존 Flet 앱.
+_required_modules: tuple[str, ...] = ("flet",)
 
 
 @dataclass(frozen=True)
@@ -28,7 +30,6 @@ class SelfCheckResult:
 
 def _check_imports() -> SelfCheckResult:
     import cv2  # noqa: F401
-    import flet  # noqa: F401
     import numpy  # noqa: F401
     import openpyxl  # noqa: F401
     import qrcode  # noqa: F401
@@ -48,6 +49,16 @@ def _check_imports() -> SelfCheckResult:
         win_deps.append("playwright")
     except ImportError:
         pass
+    # 화면 라이브러리는 실행 파일마다 다르다(기존 Flet 앱은 flet, 새 Electron 백엔드는 fastapi·uvicorn).
+    # 진입점이 넘긴 필수 모듈이 빠지면 실패로 본다(패키징 누락 검출).
+    missing = []
+    for module in _required_modules:
+        try:
+            __import__(module)
+        except ImportError:
+            missing.append(module)
+    if missing:
+        return SelfCheckResult("imports", False, f"missing={','.join(missing)}")
     return SelfCheckResult("imports", True, f"windows-optional={','.join(win_deps) or 'none'}")
 
 
@@ -152,21 +163,28 @@ def _check_lan_server() -> SelfCheckResult:
     크래시했던 회귀를 잡기 위한 항목 — 생성+바인드까지만 확인하고 바로 내린다.
     """
     import socket
+    import tempfile
 
     from services.api_v1_server import create_server
+    from services.pairing_service import PairingService
 
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = int(probe.getsockname()[1])
     server = None
-    try:
-        server, _pairing, _fp = create_server(port=port)
-        server.start()
-        ok = server.wait_started(timeout=5.0)
-        return SelfCheckResult("lan_server", ok, f"port={port} started={ok}")
-    finally:
-        if server is not None:
-            server.stop()
+    # 인증서·연결 기록은 임시 폴더에 만든다(빌드 폴더에 점검용 인증서가 남아 배포되지 않게).
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            server, _pairing, _fp = create_server(
+                host="127.0.0.1", port=port, cert_dir=tmp,
+                pairing=PairingService(str(Path(tmp) / "tokens.json")),
+            )
+            server.start()
+            ok = server.wait_started(timeout=5.0)
+            return SelfCheckResult("lan_server", ok, f"port={port} started={ok}")
+        finally:
+            if server is not None:
+                server.stop()
 
 
 _SELF_CHECKS: tuple[tuple[str, Callable[[], SelfCheckResult]], ...] = (
@@ -215,8 +233,13 @@ def write_report(report: dict, out_path: Path) -> Path:
     return out_path
 
 
-def run_self_check_cli(argv: Sequence[str] | None = None) -> int:
-    """`main.py --self-check [--out PATH]` 진입점. console=False 빌드도 동작."""
+def run_self_check_cli(argv: Sequence[str] | None = None, *, required_modules: Sequence[str] = ("flet",)) -> int:
+    """`main.py --self-check [--out PATH]` 진입점. console=False 빌드도 동작.
+
+    required_modules: 이 실행 파일에 꼭 있어야 하는 화면 모듈(Flet 앱은 flet, Electron 백엔드는 fastapi·uvicorn).
+    """
+    global _required_modules
+    _required_modules = tuple(required_modules)
     args = list(argv if argv is not None else sys.argv[1:])
     out_path = Path.cwd() / "self_check_report.json"
     if "--out" in args:

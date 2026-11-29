@@ -20,7 +20,9 @@ export function mount(root, { api, store }) {
   const empty = el('p', { id: 'search-empty', hidden: true });
   const listSection = el('section', { className: 'pc-paper' },
     el('div', { className: 'section-head' }, el('h2', { className: 'h2' }, '주문 ', total, '건'),
-      el('span', { className: 'info', role: 'status', 'aria-atomic': 'true' }, '표시 ', shownCount, '건')),
+      el('span', { className: 'info', role: 'status', 'aria-atomic': 'true' }, '표시 ', shownCount, '건'),
+      // 명단 파일 변경은 자동으로 다시 읽지만, 기존 앱처럼 손으로도 다시 읽을 수 있게 둔다.
+      button('새로고침', () => load(), { id: 'orders-refresh', 'aria-controls': 'order-list' })),
     el('label', { className: 'search' }, search),
     el('div', { className: 'filters', 'aria-label': '수령 상태 필터' }, filterButtons),
     el('div', { className: 'list-heading' }, el('span', {}, '주문'), el('span', {}, '굿즈 상태')),
@@ -129,22 +131,30 @@ export function mount(root, { api, store }) {
     station.textContent = o.device_text || '미처리';
   }
 
+  // 파일 감시·새로고침·필터 변경이 겹치면 응답 순서가 바뀔 수 있다. 가장 최근 요청의 응답만 그린다.
+  let loadSeq = 0;
   async function load() {
+    const seq = ++loadSeq;
     view.loading = true;
     list.setAttribute('aria-busy', 'true');
     try {
       const params = new URLSearchParams({ q: view.q, filter: view.filter });
-      view.data = await api.get(`/orders?${params}`);
+      const data = await api.get(`/orders?${params}`);
+      if (seq !== loadSeq) return;
+      view.data = data;
       if (view.selected && !view.data.orders.some((o) => o.order_number === view.selected)) view.selected = null;
       drawList();
       drawDetail();
       drawRemaining(view.data.goods_remaining);
     } catch (error) {
+      if (seq !== loadSeq) return;
       empty.hidden = false;
       empty.textContent = `주문을 불러오지 못했어요. ${error.message}`;
     } finally {
-      view.loading = false;
-      list.removeAttribute('aria-busy');
+      if (seq === loadSeq) {
+        view.loading = false;
+        list.removeAttribute('aria-busy');
+      }
     }
   }
 
