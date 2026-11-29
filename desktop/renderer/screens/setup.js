@@ -28,7 +28,7 @@ export function mount(root, { api, store }) {
 
   // ── 인터넷 품질 ──
   const qualityStatus = el('span', { className: 'network-status', dataset: { networkStatus: '' } }, '측정 전');
-  const qualityHint = el('span', { id: 'network-hint' }, '측정 전');
+  const qualityHint = el('span', { id: 'network-hint' }); // 상태 배지가 이미 '측정 전'이라 같은 글자를 반복하지 않는다
   const metric = (label) => { const value = el('strong', {}, '—'); return [el('div', {}, el('span', {}, label), value), value]; };
   const [latencyBox, latency] = metric('응답 시간');
   const [jitterBox, jitter] = metric('지연 변동');

@@ -59,13 +59,15 @@ export function mount(root, { api, store }) {
   const detail = el('section', { className: 'result-panel', id: 'result', tabIndex: -1, 'aria-label': '선택한 주문 상세', 'aria-live': 'polite' }, detailEmpty, detailBody, actionMessage);
 
   // ── 남은 굿즈: 입장권 제외, 행사 전체 기준 ──
-  const remainingLines = el('div', { className: 'goods-lines', id: 'goods-remaining-lines' });
+  // D 시안과 같은 왼쪽 칸 '상품별 수량'(넓은 화면 2단 배치의 왼쪽)
+  const remainingLines = el('dl', { className: 'order-goods-counts', id: 'goods-remaining-lines' });
   const remainingEmpty = el('p', { className: 'info', id: 'goods-remaining-empty', hidden: true }, '남은 상품 없음');
-  const remainingSection = el('details', { className: 'field-tools', id: 'goods-remaining', open: true },
-    el('summary', {}, '남은 굿즈 수량'), remainingLines, remainingEmpty);
+  const remainingSection = el('section', { className: 'pc-paper order-goods-summary', id: 'goods-remaining', 'aria-labelledby': 'goods-summary-title' },
+    el('div', { className: 'order-goods-heading' }, el('h2', { className: 'h2', id: 'goods-summary-title' }, '상품별 수량'), el('span', { className: 'info' }, '미수령 수량')),
+    remainingLines, remainingEmpty);
 
   function drawRemaining(items = []) {
-    remainingLines.replaceChildren(...items.map((item) => el('div', { className: 'goods-line' }, el('span', {}, item.name), el('strong', {}, `${item.remaining}개`))));
+    remainingLines.replaceChildren(...items.map((item) => el('div', {}, el('dt', {}, item.name), el('dd', {}, el('strong', {}, String(item.remaining)), '개'))));
     remainingEmpty.hidden = items.length > 0;
   }
 
@@ -76,7 +78,9 @@ export function mount(root, { api, store }) {
     el('div', {}, el('p', {}, '운영을 중지한 뒤 현재 행사의 수령 기록을 비울 수 있어요. 명단은 유지되고 백업(data.xlsx.bak)이 남아요.'), resetButton, resetStatus));
 
   root.append(header.element, el('div', { className: 'work-content' },
-    el('main', { className: 'work-main' }, el('div', { className: 'order-layout' }, listSection, detail), remainingSection, recordTools)));
+    // 좁은 화면에서는 검색·목록이 먼저 보이도록 목록(main)을 앞에 두고, 넓은 화면에서만 CSS로 요약을 왼쪽 칸에 둔다.
+    el('main', { className: 'work-main' }, el('div', { className: 'order-layout' }, listSection, detail), recordTools),
+    el('aside', { className: 'work-aside' }, remainingSection)));
 
   function setFilter(key) {
     view.filter = key;

@@ -37,10 +37,10 @@ test('주문 검색 화면이 실제 명단을 보여 주고 검색·필터·상
     // 손으로 다시 읽기(기존 앱의 새로고침 버튼)
     await page.locator('#orders-refresh').click();
     await expect(page.locator('#order-list')).not.toHaveAttribute('aria-busy', 'true');
-    const remainingRows = await page.locator('#goods-remaining-lines .goods-line').count();
+    const remainingRows = await page.locator('#goods-remaining-lines > div').count();
     if (remainingRows === 0) await expect(page.locator('#goods-remaining-empty')).toBeVisible();
     else {
-      await expect(page.locator('#goods-remaining-lines .goods-line strong').first()).toHaveText(/^\d+개$/);
+      await expect(page.locator('#goods-remaining-lines dd').first()).toHaveText(/^\d+개$/);
       await expect(page.locator('#goods-remaining-empty')).toBeHidden(); // .info의 display가 hidden을 덮던 회귀 방지
     }
     await page.locator('#goods-remaining').screenshot({ path: test.info().outputPath('goods-remaining.png') });
