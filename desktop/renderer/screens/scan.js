@@ -64,12 +64,19 @@ export function mount(root, { api, store }) {
       button('위치폼 열기', () => witchform('/scan/witchform/open')),
       button('위치폼 재로그인', () => witchform('/scan/witchform/relogin'))));
 
+  // ── 스캔 사운드: 누적 횟수와 특수 효과음 진행(기존 앱 운영 화면의 진행 카드) ──
+  const soundCount = el('p', { className: 'info', id: 'sound-count' });
+  const specialProgress = el('div', { id: 'special-progress' });
+  const soundPanel = el('details', { className: 'field-tools', id: 'special-sounds', open: true, hidden: true },
+    el('summary', {}, '스캔 사운드'), soundCount, specialProgress);
+
   const aside = el('aside', { className: 'work-aside' },
     el('section', { className: 'camera-panel' }, el('div', { className: 'section-head' }, el('span', { className: 'section-title' }, 'QR 스캔'), cameraStatus), cameraFeed),
     el('div', { className: 'metrics', 'aria-label': '현재 행사 주문 현황' },
       el('div', { className: 'metric' }, received, el('span', {}, '수령 완료')),
       el('div', { className: 'metric' }, pending, el('span', {}, '미수령'))),
     recentSection(),
+    soundPanel,
     fieldTools);
 
   // ── 최근 처리 ──
@@ -184,6 +191,24 @@ export function mount(root, { api, store }) {
     }
   }
 
+  function drawSound(sound) {
+    soundPanel.hidden = !sound.rules.length;
+    soundCount.textContent = `누적 ${sound.count}회`;
+    specialProgress.replaceChildren(...sound.progress.map((item) => {
+      const text = `${item.sound_name} · ${item.trigger_label} · ${item.next_target_count}회까지 ${item.remaining_count}회 남음`;
+      return el('div', {}, el('p', {}, text), el('progress', { max: 1, value: item.progress_value, 'aria-label': text }));
+    }));
+  }
+
+  async function loadSound() {
+    try {
+      drawSound((await api.get('/settings')).sound);
+    } catch {
+      // 보조 정보라 읽기 실패가 수령 흐름을 막지 않게 패널만 숨긴다(다음 스캔·설정 변경 때 다시 읽음).
+      soundPanel.hidden = true;
+    }
+  }
+
   async function load() {
     try {
       drawScanState(await api.get('/scan'));
@@ -271,13 +296,16 @@ export function mount(root, { api, store }) {
       view.recent = [state.scanOutcome, ...(view.recent || [])].slice(0, RECENT_LIMIT);
       drawRecent(view.recent);
       drawOutcome(state.scanOutcome);
+      loadSound();
     }
+    if (area === 'settingsChanged') loadSound();
     if (area === 'cameraStatus') cameraStatus.textContent = state.cameraStatus.message || cameraStatus.textContent;
     if (area === 'ordersChanged') load();
   });
   drawRuntime(store.get());
   cleanup = [off, header.destroy, () => { closed = true; socket?.close(); }];
   load();
+  loadSound();
 }
 
 export function unmount() {
