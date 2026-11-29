@@ -32,7 +32,7 @@ test('주문 검색 화면이 실제 명단을 보여 주고 검색·필터·상
 
     await page.locator('input[type=search]').fill('존재하지않는검색어zz');
     await expect(page.locator('#search-empty')).toHaveText('일치하는 주문이 없어요.');
-    // 남은 굿즈 수량: 실제 명단으로 채워지거나(상품별 N개) 모두 받았으면 '남은 상품 없음'
+    // 상품별 수량: 실제 명단으로 채워지거나(상품별 N개 / 전체) 굿즈가 없으면 '추가 구매 상품 없음'
     await expect(page.locator('#goods-remaining')).toBeVisible();
     // 손으로 다시 읽기(기존 앱의 새로고침 버튼)
     await page.locator('#orders-refresh').click();
@@ -40,9 +40,19 @@ test('주문 검색 화면이 실제 명단을 보여 주고 검색·필터·상
     const remainingRows = await page.locator('#goods-remaining-lines > div').count();
     if (remainingRows === 0) await expect(page.locator('#goods-remaining-empty')).toBeVisible();
     else {
-      await expect(page.locator('#goods-remaining-lines dd').first()).toHaveText(/^\d+개$/);
+      // 한 줄 칸: '남은 수량개 / 전체'
+      await expect(page.locator('#goods-remaining-lines dd').first()).toHaveText(/^\d+개 \/ \d+$/);
       await expect(page.locator('#goods-remaining-empty')).toBeHidden(); // .info의 display가 hidden을 덮던 회귀 방지
+      // 펼치기 버튼은 접힌 높이를 넘치거나 이름이 잘렸을 때만 보인다
+      const overflowing = await page.locator('#goods-remaining-lines').evaluate((node) => node.scrollHeight > node.clientHeight + 1
+        || [...node.querySelectorAll('dt')].some((dt) => dt.scrollWidth > dt.clientWidth + 1));
+      if (overflowing) await expect(page.locator('#goods-expand')).toBeVisible();
+      else await expect(page.locator('#goods-expand')).toBeHidden();
     }
+    // 배치: 상품별 수량이 맨 위 전체 폭, 그 아래 왼쪽 목록·오른쪽 상세(넓은 창)
+    const [goods, list, detail] = await Promise.all(['#goods-remaining', '#order-list', '#result'].map((s) => page.locator(s).boundingBox()));
+    expect(goods.y).toBeLessThan(list.y);
+    if ((await page.evaluate(() => innerWidth)) >= 1000) expect(detail.x).toBeGreaterThan(list.x);
     await page.locator('#goods-remaining').screenshot({ path: test.info().outputPath('goods-remaining.png') });
     await page.screenshot({ path: test.info().outputPath('orders-screen.png') });
   } finally {

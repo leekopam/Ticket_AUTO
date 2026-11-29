@@ -33,8 +33,12 @@ def parse_goods_item(item: str) -> tuple[str, int]:
     return (item or "").strip(), 1
 
 
-def goods_remaining(orders: list[Order], ticket_names: list[str] | set[str]) -> list[tuple[str, int]]:
-    """상품별 남은 배부 수량(주문 수량 − 수령 수량). 입장권으로 분류한 상품은 빼고, 많은 순·같으면 이름순."""
+def goods_counts(orders: list[Order], ticket_names: list[str] | set[str]) -> list[tuple[str, int, int]]:
+    """상품별 (이름, 남은 수량, 주문 총수량). 입장권으로 분류한 상품은 뺀다.
+
+    주문 총수량 많은 순(같으면 이름순)으로 고정한다. 행사 중 거의 바뀌지 않아 스캔으로 남은 수량이 바뀌어도
+    화면의 상품 칸 자리가 움직이지 않는다. 다 나간 상품(남은 0)도 남긴다.
+    """
     totals: dict[str, int] = {}
     received: dict[str, int] = {}
     for order in orders or []:
@@ -46,8 +50,14 @@ def goods_remaining(orders: list[Order], ticket_names: list[str] | set[str]) -> 
             totals[name] = totals.get(name, 0) + qty
             if order.is_received:
                 received[name] = received.get(name, 0) + qty
-    remaining = [(name, qty - received.get(name, 0)) for name, qty in totals.items()]
-    return sorted(((name, left) for name, left in remaining if left > 0), key=lambda pair: (-pair[1], pair[0]))
+    rows = [(name, total - received.get(name, 0), total) for name, total in totals.items()]
+    return sorted(rows, key=lambda row: (-row[2], row[0]))
+
+
+def goods_remaining(orders: list[Order], ticket_names: list[str] | set[str]) -> list[tuple[str, int]]:
+    """상품별 남은 배부 수량(남은 것만). 많은 순·같으면 이름순(기존 작업 기록 화면용)."""
+    left = [(name, remaining) for name, remaining, _total in goods_counts(orders, ticket_names) if remaining > 0]
+    return sorted(left, key=lambda pair: (-pair[1], pair[0]))
 
 
 def build_ops_index(operations: list[dict[str, str]] | None) -> dict[str, dict[str, str]]:
