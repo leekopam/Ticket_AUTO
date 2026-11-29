@@ -22,7 +22,7 @@ from services.receipt_print_pipeline import print_order_receipt, render_receipt_
 from viewmodels.order_rules import (
     build_ops_index,
     format_work_time,
-    goods_remaining,
+    goods_counts,
     matches_order_query,
     split_order_goods,
     work_log_time_key,
@@ -65,7 +65,7 @@ def create_orders_router(
             return error_response("INVALID_FILTER", "알 수 없는 수령 상태 필터예요.", 422)
         if not ensure_managed_data_file().exists():
             # 새 설치 PC: 명단이 아직 없으면 오류 대신 빈 목록(화면이 명단 선택을 안내한다)
-            return {"total": 0, "counts": {"received": 0, "pending": 0}, "orders": [], "goods_remaining": []}
+            return {"total": 0, "counts": {"received": 0, "pending": 0}, "orders": [], "goods_summary": []}
         excel = excel_provider()
         orders = excel.search_orders_all("")
         try:
@@ -108,8 +108,11 @@ def create_orders_router(
             "total": len(orders),
             "counts": {"received": received, "pending": len(orders) - received},
             "orders": rows,
-            # 검색·필터와 무관하게 행사 전체 기준 남은 굿즈 수량(기존 작업 기록 화면과 같음)
-            "goods_remaining": [{"name": name, "remaining": left} for name, left in goods_remaining(orders, ticket_names)],
+            # 검색·필터와 무관하게 행사 전체 기준 상품별 남은·전체 수량(주문 총수량 순 고정, 다 나간 상품 포함)
+            "goods_summary": [
+                {"name": name, "remaining": left, "total": total}
+                for name, left, total in goods_counts(orders, ticket_names)
+            ],
         }
 
     @router.get("/{order_number}/receipt-preview")

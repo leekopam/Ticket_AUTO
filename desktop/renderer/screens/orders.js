@@ -58,18 +58,42 @@ export function mount(root, { api, store }) {
     el('div', { className: 'result-actions' }, previewButton, printButton));
   const detail = el('section', { className: 'result-panel', id: 'result', tabIndex: -1, 'aria-label': '선택한 주문 상세', 'aria-live': 'polite' }, detailEmpty, detailBody, actionMessage);
 
-  // ── 남은 굿즈: 입장권 제외, 행사 전체 기준 ──
-  // D 시안과 같은 왼쪽 칸 '상품별 수량'(넓은 화면 2단 배치의 왼쪽)
+  // ── 상품별 수량: 최상단 전체 폭(입장권 제외, 행사 전체 기준) ──
+  // 한 줄 칸(이름 1줄 말줄임 · 남은 수량 · / 전체). 주문 총수량 순 고정이라 스캔 중에도 칸 자리가 그대로다.
+  // 기본 2줄, 넘칠 때만 '전체 N종 보기'로 펼친다(가로 스크롤 없음). 근거: docs/research/orders-layout-goods-summary.md, goods-tile-density.md
   const remainingLines = el('dl', { className: 'order-goods-counts', id: 'goods-remaining-lines' });
-  const remainingEmpty = el('p', { className: 'info', id: 'goods-remaining-empty', hidden: true }, '남은 상품 없음');
+  const remainingEmpty = el('p', { className: 'info', id: 'goods-remaining-empty', hidden: true }, '추가 구매 상품 없음');
+  const expandButton = button('', () => setGoodsExpanded(!view.goodsExpanded), { id: 'goods-expand', className: 'btn secondary goods-expand', hidden: true, 'aria-expanded': 'false', 'aria-controls': 'goods-remaining-lines' });
   const remainingSection = el('section', { className: 'pc-paper order-goods-summary', id: 'goods-remaining', 'aria-labelledby': 'goods-summary-title' },
-    el('div', { className: 'order-goods-heading' }, el('h2', { className: 'h2', id: 'goods-summary-title' }, '상품별 수량'), el('span', { className: 'info' }, '미수령 수량')),
+    el('div', { className: 'order-goods-heading' }, el('h2', { className: 'h2', id: 'goods-summary-title' }, '상품별 수량'), el('span', { className: 'info' }, '미수령 수량'), expandButton),
     remainingLines, remainingEmpty);
 
-  function drawRemaining(items = []) {
-    remainingLines.replaceChildren(...items.map((item) => el('div', {}, el('dt', {}, item.name), el('dd', {}, el('strong', {}, String(item.remaining)), '개'))));
-    remainingEmpty.hidden = items.length > 0;
+  function setGoodsExpanded(open) {
+    view.goodsExpanded = open;
+    remainingSection.classList.toggle('is-expanded', open);
+    expandButton.setAttribute('aria-expanded', String(open));
+    fitGoodsToggle();
   }
+
+  // 접힌 높이를 넘치거나 이름이 하나라도 잘렸을 때 펼치기 버튼을 보인다(펼치면 이름 전체가 보임, 툴팁에 기대지 않음).
+  // 다시 읽기·창 크기 변경 때 다시 판단하고, 펼친 상태는 유지한다.
+  function fitGoodsToggle() {
+    const count = remainingLines.children.length;
+    const nameCut = [...remainingLines.querySelectorAll('dt')].some((dt) => dt.scrollWidth > dt.clientWidth + 1);
+    const overflowing = view.goodsExpanded || nameCut || remainingLines.scrollHeight > remainingLines.clientHeight + 1;
+    expandButton.hidden = !overflowing;
+    expandButton.textContent = view.goodsExpanded ? '접기' : (nameCut && remainingLines.scrollHeight <= remainingLines.clientHeight + 1 ? '이름 전체 보기' : `전체 ${count}종 보기`);
+  }
+
+  function drawRemaining(items = []) {
+    remainingLines.replaceChildren(...items.map((item) => el('div', { className: item.remaining === 0 ? 'is-soldout' : '' },
+      el('dt', {}, item.name),
+      el('dd', {}, el('strong', {}, String(item.remaining)), '개', el('small', {}, ` / ${item.total}`)))));
+    remainingEmpty.hidden = items.length > 0;
+    requestAnimationFrame(fitGoodsToggle);
+  }
+  const goodsObserver = new ResizeObserver(() => fitGoodsToggle());
+  goodsObserver.observe(remainingLines);
 
   // ── 처리 기록 관리 ──
   const resetStatus = el('p', { role: 'status' });
@@ -78,9 +102,8 @@ export function mount(root, { api, store }) {
     el('div', {}, el('p', {}, '운영을 중지한 뒤 현재 행사의 수령 기록을 비울 수 있어요. 명단은 유지되고 백업(data.xlsx.bak)이 남아요.'), resetButton, resetStatus));
 
   root.append(header.element, el('div', { className: 'work-content' },
-    // 좁은 화면에서는 검색·목록이 먼저 보이도록 목록(main)을 앞에 두고, 넓은 화면에서만 CSS로 요약을 왼쪽 칸에 둔다.
-    el('main', { className: 'work-main' }, el('div', { className: 'order-layout' }, listSection, detail), recordTools),
-    el('aside', { className: 'work-aside' }, remainingSection)));
+    remainingSection,
+    el('main', { className: 'work-main' }, el('div', { className: 'order-layout' }, listSection, detail), recordTools)));
 
   function setFilter(key) {
     view.filter = key;
@@ -149,7 +172,7 @@ export function mount(root, { api, store }) {
       if (view.selected && !view.data.orders.some((o) => o.order_number === view.selected)) view.selected = null;
       drawList();
       drawDetail();
-      drawRemaining(view.data.goods_remaining);
+      drawRemaining(view.data.goods_summary);
     } catch (error) {
       if (seq !== loadSeq) return;
       empty.hidden = false;
@@ -233,7 +256,7 @@ export function mount(root, { api, store }) {
   }
 
   const offOrders = store.subscribe((_state, area) => { if (area === 'ordersChanged') load(); });
-  cleanup = [() => clearTimeout(debounce), offOrders, header.destroy];
+  cleanup = [() => clearTimeout(debounce), offOrders, header.destroy, () => goodsObserver.disconnect()];
   load();
 }
 
