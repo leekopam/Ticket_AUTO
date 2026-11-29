@@ -148,14 +148,17 @@ export function mount(root, { api, store }) {
     if (focusRow !== undefined) rows[Number(focusRow)]?.querySelector(`[data-action="${focusAction}"]`)?.focus();
   }
 
+  // 상태 문구는 가장 최근 요청의 결과만 쓴다(늦게 온 앞 요청의 성공이 새 오류 문구를 지우지 않게).
+  let callSeq = 0;
   async function call(action, successText, target = soundStatus) {
+    const seq = ++callSeq;
     try {
       const result = await action();
       if (result?.rules) { view.sound = result; if (view.selected >= result.rules.length) view.selected = result.rules.length - 1; drawSound(); }
-      announce(target, successText || '');
+      if (seq === callSeq) announce(target, successText || '');
       return result;
     } catch (error) {
-      announce(target, error.message, { error: true });
+      if (seq === callSeq) announce(target, error.message, { error: true });
       return null;
     }
   }

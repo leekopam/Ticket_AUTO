@@ -76,8 +76,12 @@ test('음원 목록 켜기·확률·순서·위치 열기와 티켓 확인 진�
     expect(lastPut(sent).rules.map((r) => r.name)).toEqual(['A', '특수', 'B']);
     await expect(cards.nth(1).getByRole('button')).toHaveAttribute('aria-pressed', 'true');
 
-    await page.locator('#sound-reveal').click();
-    await expect.poll(() => sent.length).toBe(4);
+    // 응답까지 기다린다: 늦게 온 성공 응답이 다음 단계의 실패 문구를 지우던 간헐 실패 방지
+    await Promise.all([
+      page.waitForResponse((response) => response.url().includes('/sound/reveal')),
+      page.locator('#sound-reveal').click(),
+    ]);
+    expect(sent.length).toBe(4);
     expect(sent.at(-1)).toEqual({ path: '/local/v1/settings/sound/reveal', body: { sound_path: 'Resources/sound/특수.mp3' } });
     // 저장 실패: 체크는 원래대로, 선택은 옮기지 않는다(다음 저장이 다른 규칙을 덮어쓰지 않게)
     sent.failNext = true;
