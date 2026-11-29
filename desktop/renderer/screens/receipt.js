@@ -88,6 +88,11 @@ export async function mount(root, ctx, kind = 'general') {
         await saveSettings({ ...appSettings(model.settings), paper_width: String(model.width) });
       },
       testPrint: () => api.post(`/receipt/test-print?kind=${kind}`),
+      // 실제 출력 렌더러(파이썬)로 저장 전 배치를 그린다. 편집기 HTML 미리보기와 다를 수 있는 줄바꿈·밀림을 확인한다.
+      render: async (model) => (await api.post(`/receipt/preview?kind=${kind}`, {
+        ...await window.ReceiptFormat.write(model),
+        output_settings: { ...appSettings(model.settings), paper_width: String(model.width) },
+      })).images,
       library: {
         list: async () => (await api.get('/receipt/library')).items,
         save: async (name, model) => api.put(`/receipt/library/${encodeURIComponent(name)}`, await window.ReceiptFormat.write(model)),

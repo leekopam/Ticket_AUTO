@@ -35,7 +35,7 @@
     if(dirty && !stash()){ $('receipt-type').value=receiptType;return; }
     backend.switchKind($('receipt-type').value);
   });
-  const MAX_ITEMS = 30, MAX_IMAGE_DATA = 750000;
+  const MAX_ITEMS = 100, MAX_IMAGE_DATA = 750000;
   const defaults = {eventTitle:'행사 상품 수령증',dpi:300,marginTop:0,marginBottom:0,qrTemplate:'{{order_number}}|{{url}}',autoPrint:true,productReceipt:false,showLogo:true,showQr:true};
   const fonts = {malgun:'"Malgun Gothic",sans-serif',gulim:'Gulim,sans-serif',batang:'Batang,serif',nanumgothic:'NanumGothic,sans-serif',arial:'Arial,sans-serif',times:'"Times New Roman",serif',calibri:'Calibri,sans-serif',comic:'"Comic Sans MS",cursive',georgia:'Georgia,serif',verdana:'Verdana,sans-serif',consolas:'Consolas,monospace',impact:'Impact,sans-serif'};
   let model = {width:80,height:640,settings:{...defaults},items:[
@@ -239,7 +239,7 @@
       try {
         const qr=qrcodegen.QrCode.encodeText(payload,qrcodegen.QrCode.Ecc.MEDIUM), n=qr.size+8;
         const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox',`0 0 ${n} ${n}`);svg.setAttribute('aria-label','가상 주문 QR');svg.setAttribute('role','img');svg.setAttribute('preserveAspectRatio',({left:'xMinYMid meet',center:'xMidYMid meet',right:'xMaxYMid meet'})[item.align]);svg.dataset.payload=payload;
-        node.dataset.modules=n;
+        node.dataset.modules=n;node.dataset.qrModules=qr.size;
         const path=document.createElementNS(svg.namespaceURI,'path');let d='';
         for(let y=0;y<qr.size;y++)for(let x=0;x<qr.size;x++)if(qr.getModule(x,y)) d+=`M${x+4},${y+4}h1v1h-1z`;
         path.setAttribute('d',d);svg.append(path);content.append(svg);
@@ -251,7 +251,7 @@
   function controls() {
     paper.querySelectorAll('.receipt-element').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.index)===selected)));
     const item=model.items[selected];
-    const ids=['element-text','element-x','element-y','element-width','element-height','element-size','element-align','element-bold','element-font','element-visible','element-ratio','line-style','line-thickness','logo-file','delete-element','visibility-tag','qr-square'];
+    const ids=['element-text','element-x','element-y','element-width','element-height','element-size','element-align','element-bold','element-font','element-visible','element-ratio','line-style','line-thickness','logo-file','delete-element','visibility-tag','qr-square','qr-box-size'];
     ids.forEach(id=>$(id).disabled=!item); $('undo-element').disabled=!undoStack.length; $('redo-element').disabled=!redoStack.length;
     if(item?.kind==='qr'&&makerFor!==item.id)fillQrMaker(item);
     for(const [id,show] of [['text-options',item?.kind==='text'||item?.kind==='qr'||item?.kind==='divider'],['font-options',item?.kind==='text'||item?.kind==='divider'],['image-options',item?.kind==='image'],['line-options',item?.kind==='divider'],['qr-options',item?.kind==='qr']]) $(id).hidden=!show;
@@ -264,7 +264,7 @@
     for(const [id,k] of [['element-text','text'],['element-x','x'],['element-y','y'],['element-width','w'],['element-height','h'],['element-size','size'],['element-align','align'],['element-font','font'],['line-style','lineStyle'],['line-thickness','lineThickness']]) $(id).value=item[k];
     $('element-bold').value=String(item.bold);$('element-visible').checked=item.visible;$('element-ratio').checked=item.ratio;
     $('text-label').textContent=item.kind==='qr'?'QR 내용·변수':'표시 문구·변수';
-    $('visibility-tag').value=item.visibilityTag;$('qr-square').checked=item.qrSquare;
+    $('visibility-tag').value=item.visibilityTag;$('qr-square').checked=item.qrSquare;$('qr-box-size').value=item.boxSize??4;
     $('element-height').disabled=item.kind==='qr'&&item.qrSquare;$('size-help').textContent=item.kind==='qr'&&item.qrSquare?'정사각형 유지 중 · 너비로 조절':'';
     $('logo-name').textContent=item.kind==='image'?(item.fileName||'기존 Magical Play 로고'):'';
   }
@@ -303,7 +303,7 @@
         else {item.x=drag.left+dx;item.y=drag.top+dy;}
         fit(item);snap(item,drag.resize,event.altKey);position(node,item);controls();warnings();
       });
-      node.addEventListener('pointerup',()=>{clearSnapGuides();if(!drag)return;const moved=drag.moved;drag=null;if(moved)changed('위치·크기 변경 · 저장 전');});
+      node.addEventListener('pointerup',()=>{clearSnapGuides();if(!drag)return;const moved=drag.moved;drag=null;if(moved){settleLayout(index);draw();changed('위치·크기 변경 · 저장 전');}});
       node.addEventListener('pointercancel',cancelDrag);
       node.addEventListener('keydown',event=>{
         const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];if(!delta)return;
@@ -327,6 +327,43 @@
     if(k==='w'||k==='h'){const w=item.w,h=item.h;item.w=oldW;item.h=oldH;resize(item,w,h,k);}
     fit(item);draw();changed('요소 변경 · 저장 전');
   }));
+  // QR 칸 크기: 실제 출력 렌더러와 같은 공식(모듈 수 + 여백 2칸) × 칸 크기로 QR 크기를 다시 정한다(기존 앱과 같음).
+  $('qr-box-size').addEventListener('change',()=>{
+    const item=model.items[selected];if(item?.kind!=='qr')return;
+    const box=clamp(Math.round(Number($('qr-box-size').value)||4),1,64);
+    const modules=Number(paper.querySelector(`[data-index="${selected}"]`)?.dataset.qrModules)||0;
+    remember();item.boxSize=box;
+    if(modules){item.w=(modules+2)*box;if(item.qrSquare)item.h=item.w;fit(item);}
+    draw();changed('QR 칸 크기 변경 · 저장 전');
+  });
+  // 변수 버튼: 선택한 글자·QR·구분선의 커서 위치에 넣고, 고른 요소가 없으면 그 변수로 새 글자 요소를 만든다(기존 앱과 같음).
+  document.querySelectorAll('#variable-buttons [data-variable]').forEach(button=>button.addEventListener('click',()=>{
+    const variable=button.dataset.variable,field=$('element-text');
+    if(!model.items[selected]||model.items[selected].kind==='image'){
+      $('element-kind').value='text';$('add-element').click(); // 새 요소 추가가 되돌리기 한 단계를 남긴다
+      model.items[selected].text=variable;draw();changed('변수 추가 · 저장 전');field.focus();return;
+    }
+    const start=field.selectionStart??field.value.length,end=field.selectionEnd??start;
+    const text=field.value.slice(0,start)+variable+field.value.slice(end);
+    remember();model.items[selected].text=text;draw();changed('변수 추가 · 저장 전');
+    field.focus();field.setSelectionRange(start+variable.length,start+variable.length);
+  }));
+  // 끌기를 마치면 여백 안으로 넣고, 가로로 겹치는 아래 요소들을 밀어 내려 겹침을 없앤다(기존 앱의 겹침 해소와 같음).
+  function settleLayout(movedIndex) {
+    const top=model.settings.marginTop,bottom=model.height-model.settings.marginBottom;
+    const moved=model.items[movedIndex];
+    if(moved){moved.y=Math.max(top,Math.min(moved.y,bottom-moved.h));fit(moved);}
+    const order=model.items.map((item,index)=>index).filter(index=>model.items[index].visible).sort((a,b)=>model.items[a].y-model.items[b].y||model.items[a].x-model.items[b].x);
+    for(const [pos,index] of order.entries()){
+      const cur=model.items[index];
+      for(const prevIndex of order.slice(0,pos)){
+        const prev=model.items[prevIndex];
+        const overlapsX=prev.x<cur.x+cur.w&&cur.x<prev.x+prev.w;
+        if(overlapsX&&cur.y<prev.y+prev.h)cur.y=prev.y+prev.h;
+      }
+      fit(cur);
+    }
+  }
   for(const [id,k] of [['element-visible','visible'],['element-ratio','ratio'],['qr-square','qrSquare']]) $(id).addEventListener('change',()=>{if(!model.items[selected])return;remember();model.items[selected][k]=$(id).checked;draw();changed('요소 설정 변경 · 저장 전');});
   for(const [id,k] of [['receipt-dpi','dpi'],['margin-top','marginTop'],['margin-bottom','marginBottom'],['event-title','eventTitle'],['qr-template','qrTemplate'],['show-logo','showLogo'],['show-qr','showQr']]) $(id).addEventListener('change',()=>{
     remember();model.settings[k]=$(id).type==='checkbox'?$(id).checked:['dpi','marginTop','marginBottom'].includes(k)?Number($(id).value):$(id).value;
@@ -345,7 +382,7 @@
   });
   $('paper-height').addEventListener('change',()=>{remember();model.height=clamp($('paper-height').value,120,2400);draw();changed('용지 높이 변경 · 저장 전');});
   $('add-element').addEventListener('click',()=>{
-    if(model.items.length>=MAX_ITEMS){say('양식에는 최대 30개 요소까지 배치할 수 있어요.');return;}
+    if(model.items.length>=MAX_ITEMS){say(`양식에는 최대 ${MAX_ITEMS}개 요소까지 배치할 수 있어요.`);return;}
     remember();const kind=$('element-kind').value,graphic=['image','qr'].includes(kind),w=graphic?160:width()-48,h=graphic?160:60;
     const y=Math.min(2400-h,Math.max(24,...model.items.map(i=>i.y+i.h+16)));
     model.height=Math.max(model.height,Math.min(2400,y+h+24));
@@ -598,7 +635,7 @@
   }
   $('receipt-test-zoom').addEventListener('change',fitTestPreview);
   const testObserver=new ResizeObserver(fitTestPreview);testObserver.observe(testFrame);signal.addEventListener('abort',()=>testObserver.disconnect());
-  function closeReceiptTest(){++testRun;testDialog.close();testFrame.srcdoc='';$('receipt-test-open').focus({preventScroll:true});}
+  function closeReceiptTest(){++testRun;$('receipt-test-render-image').hidden=true;testDialog.close();testFrame.srcdoc='';$('receipt-test-open').focus({preventScroll:true});}
   $('receipt-test-open').addEventListener('click',()=>{
     const active=document.activeElement;if(active?.matches('input,textarea,select')&&active.closest('.receipt-editor'))active.blur();
     if(drag){say('끌기 편집을 마친 뒤 영수증 테스트를 열어주세요.');return;}
@@ -625,6 +662,15 @@
   });
   $('receipt-test-close').addEventListener('click',closeReceiptTest);
   testDialog.addEventListener('cancel',event=>{event.preventDefault();closeReceiptTest();});
+  // 실제 출력 모양: 파이썬 렌더러가 그린 이미지(편집기 HTML과 줄바꿈·글자 폭이 다를 수 있음)
+  $('receipt-test-render').addEventListener('click',async()=>{
+    const button=$('receipt-test-render'),image=$('receipt-test-render-image');button.disabled=true;
+    try{
+      const [first]=await backend.render(normalize(JSON.parse(JSON.stringify(model))));
+      image.src=`data:image/png;base64,${first.png_base64}`;image.hidden=false;$('receipt-test-note').textContent='';
+    }catch(error){image.hidden=true;$('receipt-test-note').textContent=error.message;}
+    finally{button.disabled=false;}
+  });
   // 실제 프린터 출력: 저장된 양식·출력 설정을 쓰므로 저장 전 변경이 있으면 먼저 저장한다(기존 앱과 같음).
   $('receipt-test-printer').addEventListener('click',async()=>{
     const button=$('receipt-test-printer');
