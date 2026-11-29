@@ -64,11 +64,10 @@ from services.receipt_print_pipeline import (
 from services.receipt_settings_store import ReceiptSettingsStore
 from services.scan_success_sound_service import (
     coerce_scan_success_weight,
-    equalize_scan_success_general_weights,
     format_scan_success_weight,
     format_scan_success_specific_counts,
     parse_scan_success_specific_counts,
-    rebalance_scan_success_general_weights_after_edit,
+    rebalance_scan_success_rules,
     normalize_scan_success_general_weights,
 )
 from services.ticket_debug_settings_store import TicketDebugSettingsStore
@@ -368,15 +367,10 @@ def _rebalance_scan_success_rules(
     edited_index: int | None = None,
     edited_weight: float | None = None,
 ) -> list[ScanSuccessSoundRule]:
-    if mode == "equal":
-        return equalize_scan_success_general_weights(rules)
-    if mode == "edit" and edited_index is not None and edited_weight is not None:
-        return rebalance_scan_success_general_weights_after_edit(
-            rules,
-            edited_index=edited_index,
-            edited_weight=edited_weight,
-        )
-    return normalize_scan_success_general_weights(rules)
+    if mode == "edit" and edited_index is not None and edited_weight is not None and 0 <= edited_index < len(rules):
+        rules = list(rules)
+        rules[edited_index] = replace(rules[edited_index], weight=edited_weight)
+    return rebalance_scan_success_rules(rules, mode=mode, edited_index=edited_index)
 
 
 def _build_scan_sound_path_row(

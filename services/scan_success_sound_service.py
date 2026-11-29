@@ -196,6 +196,32 @@ def rebalance_scan_success_general_weights_after_edit(
     return updated_rules
 
 
+REBALANCE_MODES = ("normalize", "equal", "edit")
+
+
+def rebalance_scan_success_rules(
+    rules: list[ScanSuccessSoundRule],
+    *,
+    mode: str = "normalize",
+    edited_index: int | None = None,
+) -> list[ScanSuccessSoundRule]:
+    """기본 랜덤 확률 재분배. 기존 설정 화면과 같은 규칙을 쓴다.
+
+    - equal: 추가·삭제·켜기/끄기·조건 변경 뒤 기본 랜덤 음원끼리 똑같이 나눈다.
+    - edit: 고친 음원의 확률은 입력값 그대로 두고, 나머지를 기존 비율대로 나눈다.
+    - normalize: 합계만 100%로 맞춘다(순서 변경·이름 변경 등).
+    """
+    if mode == "equal":
+        return equalize_scan_success_general_weights(rules)
+    if mode == "edit" and edited_index is not None and 0 <= edited_index < len(rules):
+        return rebalance_scan_success_general_weights_after_edit(
+            rules,
+            edited_index=edited_index,
+            edited_weight=coerce_scan_success_weight(rules[edited_index].weight, default=0.0),
+        )
+    return normalize_scan_success_general_weights(rules)
+
+
 @dataclass(frozen=True)
 class ScanSuccessSoundSelection:
     scan_count: int

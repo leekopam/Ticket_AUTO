@@ -27,7 +27,12 @@ export function mount(root, { api, store }) {
 
   // ── 규칙 목록·편집 ──
   const soundEmpty = el('p', { id: 'sound-empty', className: 'info' }, '등록된 음원 없음');
-  const soundList = el('select', { className: 'input', id: 'sound-list', size: 4, 'aria-describedby': 'sound-summary' });
+  // 규칙 카드: 고르기 버튼과 사용 체크(기존 앱처럼 목록에서 바로 켜고 끈다)
+  const ruleCards = el('div', { id: 'rule-cards', role: 'group', 'aria-label': '등록된 음원', 'aria-describedby': 'sound-summary' });
+  const earlier = button('위로 이동', () => moveSelected(-1), { id: 'sound-earlier' });
+  const later = button('아래로 이동', () => moveSelected(1), { id: 'sound-later' });
+  const reveal = button('파일 위치 열기', () => revealSelected(), { id: 'sound-reveal' });
+  const libraryActions = el('div', { className: 'tools-buttons', id: 'sound-library-actions' }, earlier, later, reveal);
   const summary = el('p', { className: 'info', id: 'sound-summary' });
   const nameField = el('input', { className: 'input', id: 'sound-name', maxLength: 100, required: true });
   const sourceField = el('input', { className: 'input', id: 'sound-source', readOnly: true });
@@ -42,7 +47,7 @@ export function mount(root, { api, store }) {
     el('label', { id: 'sound-value-label' }, '조건값', valueField),
     el('label', { className: 'tools-check' }, activeField, '이 규칙 활성'),
     el('div', { className: 'tools-buttons' },
-      el('button', { className: 'btn primary', type: 'submit', 'aria-controls': 'sound-list' }, '규칙 저장'),
+      el('button', { className: 'btn primary', type: 'submit', 'aria-controls': 'rule-cards' }, '규칙 저장'),
       button('변경 취소', () => drawRuleForm(), { id: 'sound-cancel' }),
       button('미리 듣기', () => preview(), { id: 'sound-preview' }),
       button('선택 삭제', () => removeSelected(), { id: 'sound-remove' })));
@@ -52,7 +57,7 @@ export function mount(root, { api, store }) {
   const soundSection = el('details', { id: 'sound-settings', open: true }, el('summary', {}, '스캔 사운드'),
     el('div', { className: 'tools-buttons' }, addLabel, stopButton), limits,
     el('div', { className: 'tools-buttons' }, el('label', {}, '프로젝트 음원', bundledChoice), bundledAdd),
-    soundEmpty, el('label', { for: 'sound-list' }, '등록된 음원'), soundList, summary, ruleForm,
+    soundEmpty, ruleCards, libraryActions, summary, ruleForm,
     el('div', { className: 'tools-buttons' }, button('전체 음원 규칙 초기화…', () => resetRules(), { id: 'sound-reset' })),
     progress, button('사운드 카운트 초기화…', () => resetCount(), { id: 'sound-count-reset' }), soundStatus);
 
@@ -106,8 +111,10 @@ export function mount(root, { api, store }) {
     limits.textContent = `MP3·WAV·M4A · 파일당 ${s.limits.file_mb}MB · 최대 ${s.limits.rules}개`;
     soundEmpty.hidden = s.rules.length > 0;
     addLabel.className = `btn ${s.rules.length ? 'secondary' : 'primary'} tools-file`;
-    soundList.replaceChildren(...s.rules.map((rule, index) => el('option', { value: String(index), selected: index === view.selected },
-      `${rule.enabled ? '' : '(꺼짐) '}${rule.name} · ${TRIGGERS.find(([v]) => v === rule.trigger_type)?.[1] || rule.trigger_type}${rule.trigger_type === 'always' ? ` ${rule.weight}%` : ` ${rule.trigger_value}`}`)));
+    drawRuleCards(s.rules);
+    libraryActions.hidden = !selectedRule();
+    earlier.disabled = view.selected <= 0;
+    later.disabled = view.selected < 0 || view.selected >= s.rules.length - 1;
     summary.textContent = s.rules.length ? `등록 ${s.rules.length}개 · 누적 성공 ${s.count}회` : '';
     bundledChoice.replaceChildren(...s.bundled.map((path) => el('option', { value: path }, path.split('/').pop())));
     bundledAdd.disabled = !s.bundled.length;
@@ -117,7 +124,29 @@ export function mount(root, { api, store }) {
     drawRuleForm();
   }
 
-  soundList.addEventListener('change', () => { view.selected = Number(soundList.value); drawRuleForm(); });
+  function ruleLabel(rule) {
+    const trigger = TRIGGERS.find(([v]) => v === rule.trigger_type)?.[1] || rule.trigger_type;
+    return `${rule.name} · ${trigger} ${rule.trigger_type === 'always' ? `${rule.weight}%` : rule.trigger_value}`;
+  }
+
+  // 카드 안에서 초점이 있던 줄·조작. 다시 그리거나 저장 중 잠가도 같은 곳으로 돌려 놓는다(키보드 사용 유지)
+  function cardFocus() {
+    const focused = document.activeElement;
+    return { row: focused?.closest?.('[data-rule]')?.dataset.rule, action: focused?.dataset?.action };
+  }
+
+  function drawRuleCards(rules, focus = cardFocus()) {
+    const { row: focusRow, action: focusAction } = focus;
+    const rows = rules.map((rule, index) => {
+      const pick = button(ruleLabel(rule), () => { view.selected = index; drawSound(); },
+        { 'aria-pressed': String(index === view.selected), dataset: { action: 'pick' } });
+      const toggle = el('input', { type: 'checkbox', checked: rule.enabled, 'aria-label': `${rule.name} 사용`, dataset: { action: 'toggle' } });
+      toggle.addEventListener('change', () => toggleRule(index, toggle.checked));
+      return el('div', { dataset: { rule: String(index) } }, pick, el('label', { className: 'tools-check' }, toggle, '사용'));
+    });
+    ruleCards.replaceChildren(...rows);
+    if (focusRow !== undefined) rows[Number(focusRow)]?.querySelector(`[data-action="${focusAction}"]`)?.focus();
+  }
 
   async function call(action, successText, target = soundStatus) {
     try {
@@ -131,8 +160,47 @@ export function mount(root, { api, store }) {
     }
   }
 
-  function rulesWith(changedRule) {
-    return view.sound.rules.map((rule, index) => (index === view.selected ? changedRule : rule));
+  function rulesWith(changedRule, at = view.selected) {
+    return view.sound.rules.map((rule, index) => (index === at ? changedRule : rule));
+  }
+
+  // 확률 재분배(기존 앱과 같음): 켜기·끄기·조건 변경·삭제는 똑같이 나누고, 확률 입력은 그 값을 지킨다
+  // 저장 중에는 목록 조작을 잠근다(응답 전 목록으로 다음 요청을 만들어 앞선 변경을 덮어쓰지 않게).
+  // 선택 위치는 저장이 성공한 뒤에만 옮기고, 실패하면 서버 상태(view.sound)로 다시 그린다.
+  let saving = false;
+  async function saveRules(rules, rebalance = 'normalize', editedIndex = undefined, nextSelected = view.selected) {
+    if (saving) return null;
+    saving = true;
+    const focus = cardFocus();
+    for (const control of [...ruleCards.querySelectorAll('button,input'), earlier, later]) control.disabled = true;
+    const result = await call(() => api.put('/settings/sound/rules', { rules, rebalance, edited_index: editedIndex }), '');
+    saving = false;
+    if (result) view.selected = Math.min(nextSelected, result.rules.length - 1);
+    drawSound();
+    if (focus.row !== undefined) drawRuleCards(view.sound.rules, focus);
+    return result;
+  }
+
+  function isGeneralPoolMember(rule) {
+    return rule.enabled && rule.trigger_type === 'always';
+  }
+
+  function toggleRule(index, enabled) {
+    saveRules(rulesWith({ ...view.sound.rules[index], enabled }, index), 'equal', undefined, index);
+  }
+
+  function moveSelected(step) {
+    const from = view.selected;
+    const to = from + step;
+    const rules = [...view.sound.rules];
+    if (from < 0 || to < 0 || to >= rules.length) return;
+    rules.splice(to, 0, rules.splice(from, 1)[0]);
+    saveRules(rules, 'normalize', undefined, to);
+  }
+
+  function revealSelected() {
+    const rule = selectedRule();
+    if (rule) call(() => api.post('/settings/sound/reveal', { sound_path: rule.sound_path }), '');
   }
 
   ruleForm.addEventListener('submit', (event) => {
@@ -140,7 +208,10 @@ export function mount(root, { api, store }) {
     if (!ruleForm.reportValidity()) return;
     const rule = { name: nameField.value.trim(), sound_path: sourceField.value, enabled: activeField.checked,
       weight: Number(weightField.value || 0), trigger_type: triggerField.value, trigger_value: valueField.value.trim() };
-    call(() => api.put('/settings/sound/rules', { rules: rulesWith(rule) }), '');
+    const before = selectedRule();
+    const poolChanged = rule.trigger_type !== before.trigger_type || rule.enabled !== before.enabled;
+    const weightEdited = rule.weight !== before.weight && isGeneralPoolMember(rule);
+    saveRules(rulesWith(rule), poolChanged ? 'equal' : weightEdited ? 'edit' : 'normalize', view.selected);
   });
 
   fileInput.addEventListener('change', async () => {
@@ -169,8 +240,7 @@ export function mount(root, { api, store }) {
     if (!rule) return;
     if (!await confirmAction({ title: '음원 규칙 삭제', detail: `${rule.name} 규칙을 지워요. 음원 파일은 남아 다시 추가할 수 있어요.`, confirmLabel: '삭제', danger: true })) return;
     const rules = view.sound.rules.filter((_rule, index) => index !== view.selected);
-    view.selected = -1;
-    call(() => api.put('/settings/sound/rules', { rules }), '');
+    saveRules(rules, isGeneralPoolMember(rule) ? 'equal' : 'normalize', undefined, -1);
   }
 
   async function resetRules() {

@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import subprocess
 import urllib.parse
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Literal
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
@@ -18,12 +19,12 @@ from pydantic import BaseModel, Field
 from backend.local_api import API_PREFIX, error_response
 from models.receipt_settings_model import ScanSuccessSoundRule
 from models.ticket_debug_settings_model import TicketDebugSettings
-from project_paths import ensure_managed_sound_dir, make_project_relative_path
+from project_paths import ensure_managed_sound_dir, make_project_relative_path, resolve_runtime_file_path
 from services.qr_generator_service import make_test_order_qr_base64
 from services.receipt_settings_store import ReceiptSettingsStore
 from services.scan_success_sound_service import (
     ScanSuccessSoundService,
-    normalize_scan_success_general_weights,
+    rebalance_scan_success_rules,
 )
 from services.ticket_debug_settings_store import TicketDebugSettingsStore
 
@@ -48,6 +49,9 @@ class SoundRuleBody(BaseModel):
 
 class SoundRulesBody(BaseModel):
     rules: list[SoundRuleBody] = Field(max_length=SOUND_RULES_MAX)
+    # 확률 재분배 방식(기존 설정 화면과 같음): 켜기·조건 변경은 equal, 확률 입력은 edit
+    rebalance: Literal["normalize", "equal", "edit"] = "normalize"
+    edited_index: int | None = Field(default=None, ge=0)
 
 
 class SoundPathBody(BaseModel):
@@ -75,6 +79,11 @@ def _unique_destination(directory: Path, filename: str) -> Path:
     return target
 
 
+def reveal_in_explorer(path: Path) -> None:
+    """파일 탐색기에서 음원 파일을 선택한 채로 연다."""
+    subprocess.Popen(["explorer", f"/select,{path}"])
+
+
 def create_settings_router(
     *,
     settings_store: ReceiptSettingsStore,
@@ -82,6 +91,7 @@ def create_settings_router(
     sound_service: ScanSuccessSoundService,
     audio_player,
     publish: Callable[[str, dict], int],
+    reveal: Callable[[Path], None] = reveal_in_explorer,
 ) -> APIRouter:
     router = APIRouter(prefix=PREFIX)
 
@@ -108,7 +118,7 @@ def create_settings_router(
         settings = settings_store.load()
         rules = list(settings.qr_scan_success_sound_rules)
         rules.append(ScanSuccessSoundRule(name=name, sound_path=sound_path, enabled=True, weight=100.0))
-        settings.qr_scan_success_sound_rules = normalize_scan_success_general_weights(rules)
+        settings.qr_scan_success_sound_rules = rebalance_scan_success_rules(rules, mode="equal")
         settings_store.save(settings)
         changed()
         return sound_state()
@@ -121,7 +131,9 @@ def create_settings_router(
     def save_rules(body: SoundRulesBody):
         rules = [ScanSuccessSoundRule.from_dict(rule.model_dump()) for rule in body.rules]
         settings = settings_store.load()
-        settings.qr_scan_success_sound_rules = normalize_scan_success_general_weights(rules)
+        settings.qr_scan_success_sound_rules = rebalance_scan_success_rules(
+            rules, mode=body.rebalance, edited_index=body.edited_index
+        )
         try:
             settings_store.save(settings)
         except OSError:
@@ -163,6 +175,20 @@ def create_settings_router(
     def preview(body: SoundPathBody):
         if not audio_player.play_file(body.sound_path):
             return error_response("PLAY_FAILED", "음원을 재생하지 못했어요. 파일이 있는지와 PC 스피커를 확인하세요.", 409)
+        return {"ok": True}
+
+    @router.post("/sound/reveal")
+    def reveal_sound(body: SoundPathBody):
+        # 등록된 규칙의 음원만 연다(임의 경로를 탐색기로 열지 않음).
+        registered = {rule.sound_path for rule in settings_store.load().qr_scan_success_sound_rules}
+        target = resolve_runtime_file_path(body.sound_path)
+        if body.sound_path not in registered or not target.is_file():
+            return error_response("SOUND_NOT_FOUND", "음원 파일을 찾지 못했어요. 파일이 옮겨졌는지 확인하세요.", 404)
+        try:
+            reveal(target)
+        except OSError:
+            logger.warning("음원 위치 열기 실패 file=%s", target, exc_info=True)
+            return error_response("REVEAL_FAILED", "파일 탐색기를 열지 못했어요.", 409)
         return {"ok": True}
 
     @router.post("/sound/stop")

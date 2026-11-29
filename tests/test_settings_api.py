@@ -51,6 +51,7 @@ class SettingsApiTest(unittest.TestCase):
             self.addCleanup(patcher.stop)
         self.hub = EventHub()
         self.audio = FakeAudio()
+        self.revealed: list[Path] = []
         self.sound_service = ScanSuccessSoundService(state_store=ScanSuccessSoundStateStore(str(root / "count.json")))
         router = create_settings_router(
             settings_store=ReceiptSettingsStore(str(root / "receipt.json")),
@@ -58,6 +59,7 @@ class SettingsApiTest(unittest.TestCase):
             sound_service=self.sound_service,
             audio_player=self.audio,
             publish=self.hub.publish,
+            reveal=self.revealed.append,
         )
         app = create_local_api_app(token="t", port=PORT, hub=self.hub, snapshot_provider=dict,
                                    request_shutdown=lambda: None, routers=(router,))
@@ -99,6 +101,40 @@ class SettingsApiTest(unittest.TestCase):
         general = [r["weight"] for r in rules if r["trigger_type"] == "always"]
         self.assertAlmostEqual(sum(general), 100.0)
         self.assertEqual(self.hub.seq, seq_before + 1)  # settings.changed 한 번
+
+    def put_rules(self, rules: list[dict], **extra) -> list[dict]:
+        response = self.client.put("/local/v1/settings/sound/rules", headers=HEADERS, json={"rules": rules, **extra})
+        return response.json()["rules"]
+
+    def test_weight_edit_keeps_entered_value_and_splits_rest(self) -> None:
+        # 기존 화면과 같게: 50% 입력은 그대로, 나머지 50%를 다른 음원이 기존 비율대로 나눈다
+        rules = [{"name": n, "sound_path": f"Resources/sound/{n}.mp3", "weight": w} for n, w in (("A", 50), ("B", 30), ("C", 20))]
+        saved = self.put_rules(rules, rebalance="edit", edited_index=0)
+        self.assertEqual([r["weight"] for r in saved], [50.0, 30.0, 20.0])
+        rules[1]["weight"] = 60
+        saved = self.put_rules(rules, rebalance="edit", edited_index=1)
+        self.assertEqual(saved[1]["weight"], 60.0)
+        self.assertAlmostEqual(saved[0]["weight"] + saved[2]["weight"], 40.0)
+        self.assertGreater(saved[0]["weight"], saved[2]["weight"])
+
+    def test_toggle_and_add_split_general_weights_equally(self) -> None:
+        rules = [{"name": n, "sound_path": f"Resources/sound/{n}.mp3", "weight": w} for n, w in (("A", 70), ("B", 30))]
+        saved = self.put_rules(rules, rebalance="equal")
+        self.assertEqual([r["weight"] for r in saved], [50.0, 50.0])
+        added = self.client.post("/local/v1/settings/sound/bundled", headers=HEADERS,
+                                 json={"sound_path": "Resources/sound/bell.mp3"}).json()["rules"]
+        self.assertAlmostEqual(sum(r["weight"] for r in added), 100.0)
+        self.assertLess(max(r["weight"] for r in added) - min(r["weight"] for r in added), 0.02)
+
+    def test_reveal_opens_only_registered_existing_sound(self) -> None:
+        sound = self.sound_dir / "bell.mp3"
+        self.put_rules([{"name": "bell", "sound_path": str(sound)}])
+        ok = self.client.post("/local/v1/settings/sound/reveal", headers=HEADERS, json={"sound_path": str(sound)})
+        other = self.client.post("/local/v1/settings/sound/reveal", headers=HEADERS,
+                                 json={"sound_path": "C:/Windows/notepad.exe"})
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(self.revealed, [sound])
+        self.assertEqual(other.json()["error"]["code"], "SOUND_NOT_FOUND")
 
     def test_preview_reports_playback_failure(self) -> None:
         ok = self.client.post("/local/v1/settings/sound/preview", headers=HEADERS, json={"sound_path": "a.mp3"})
