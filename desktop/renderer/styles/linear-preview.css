@@ -99,7 +99,6 @@
 .platform-desktop[data-template=linear][data-view=orders] .order-row { flex-wrap:nowrap; }
 /* 이름·주문번호 칸만 줄어들고 수령 상태 배지는 늘 행 오른쪽에 남는다(좁은 창에서 배지가 둘째 줄로 밀려 잘리던 문제) */
 .platform-desktop[data-template=linear][data-view=orders] .order-row>span:first-child { flex:1 1 0; min-width:0; flex-wrap:wrap; gap:8px 16px; }
-.platform-desktop[data-template=linear][data-view=orders] .order-row>.badge { flex-shrink:0; }
 .platform-desktop[data-template=linear][data-view=orders] .order-row .row-name { flex-shrink:0; max-width:100%; overflow-wrap:anywhere; }
 .platform-desktop[data-template=linear][data-view=orders] .order-row .row-meta { min-width:0; margin:0; }
 .platform-desktop[data-template=linear][data-view=orders] .goods-lines { flex-wrap:wrap; }
@@ -250,3 +249,7 @@ body[data-stage=duplicate] .result-panel{border-left-color:var(--c-info, var(--c
 #recent-empty{padding-top:12px}
 #recent-empty[hidden]{display:none}
 body[data-stage=uncertain] .result-panel{border-left-color:var(--c-warning)}
+/* 주문 목록: 상태 배지 아래 처리 기기(PC·휴대폰 이름), 상세 맨 위 '처리 기기 · 시각' */
+.platform-desktop[data-template=linear][data-view=orders] .row-status { display:flex; flex-direction:column; align-items:flex-end; gap:2px; flex-shrink:0; max-width:45%; }
+.platform-desktop[data-template=linear][data-view=orders] .row-device { font-size:var(--fs-sub); color:var(--c-text-2); max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.platform-desktop[data-template=linear][data-view=orders] .order-processed { margin:0 0 var(--stack-s); font-size:var(--fs-body); color:var(--c-text-2); overflow-wrap:anywhere; }
