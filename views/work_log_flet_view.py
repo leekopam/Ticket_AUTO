@@ -26,6 +26,7 @@ from views.dashboard_flet_view import (
 )
 from viewmodels.order_rules import (  # 화면 밖으로 옮긴 공용 규칙
     format_work_time,
+    goods_remaining,
     matches_order_query,
     parse_goods_item,
     work_log_time_key,
@@ -125,23 +126,8 @@ def _build_goods_remaining(
     orders: list[Order],
     ticket_names: list[str] | set[str],
 ) -> tuple[GoodsRemainingState, ...]:
-    """상품별 주문 수량 − 수령 완료 수량을 계산한다 (티켓으로 분류된 상품 제외)."""
-    totals: dict[str, int] = {}
-    received: dict[str, int] = {}
-    for order in orders or []:
-        general_goods, _ticket_goods = split_order_goods(order.goods, ticket_names)
-        for item in general_goods:
-            name, qty = parse_goods_item(item)
-            if not name:
-                continue
-            totals[name] = totals.get(name, 0) + qty
-            if order.is_received:
-                received[name] = received.get(name, 0) + qty
-    return tuple(
-        GoodsRemainingState(name=name, remaining=qty - received.get(name, 0))
-        for name, qty in totals.items()
-        if qty - received.get(name, 0) > 0
-    )
+    """상품별 주문 수량 − 수령 완료 수량 (공용 규칙 goods_remaining 사용)."""
+    return tuple(GoodsRemainingState(name=name, remaining=left) for name, left in goods_remaining(orders, ticket_names))
 
 
 def build_work_log_view_state(

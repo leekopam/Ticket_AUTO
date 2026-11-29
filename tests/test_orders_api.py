@@ -67,6 +67,13 @@ class OrdersApiTest(unittest.TestCase):
         self.assertEqual((first["device_text"], first["time_text"]), ("PC", "11-28 12:00:00"))
         self.assertEqual(data["orders"][1]["device_text"], "")
 
+    def test_goods_remaining_counts_whole_event_regardless_of_filter(self) -> None:
+        # 입장권 제외, 미수령 주문의 상품만 남은 수량으로 센다(검색·필터와 무관)
+        self.excel.mark_order_received("ORDER-001", "")
+        self.assertEqual(self.get(filter="received")["goods_remaining"], [{"name": "키링", "remaining": 2}])
+        self.excel.mark_order_received("ORDER-001", "2026-11-29 10:00:00")
+        self.assertEqual(self.get()["goods_remaining"], [])
+
     def test_search_by_order_number_name_phone_digits_and_goods(self) -> None:
         for query, expected in (("order-002", ["ORDER-002"]), ("하늘", ["ORDER-001"]), ("01033334444", ["ORDER-002"]), ("키링", ["ORDER-001"])):
             with self.subTest(query=query):

@@ -25,7 +25,7 @@ function editorSettings(settings) {
 }
 
 function appSettings(editor) {
-  const { autoPrint, ...rest } = editor; // 자동 출력은 체크박스가 바로 저장한다
+  const { autoPrint, productReceipt, ...rest } = editor; // 자동 출력·상품 영수증 추가 출력은 체크박스가 바로 저장한다
   return Object.fromEntries(Object.entries(rest).map(([name, value]) => [SETTING_NAMES[name], value]).filter(([name]) => name));
 }
 
@@ -78,6 +78,7 @@ export async function mount(root, ctx, kind = 'general') {
     };
     window.ticketReceiptBackend = {
       kind, settings, initialModel, products: data.products, signal: controller.signal,
+      printerNames: data.printers.names, defaultPrinter: data.printers.default,
       saveSettings,
       confirm: confirmAction,
       switchKind: (next) => { unmount(); root.replaceChildren(); mount(root, ctx, next); },

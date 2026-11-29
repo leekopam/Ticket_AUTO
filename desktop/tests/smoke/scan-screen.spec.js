@@ -24,6 +24,8 @@ test('티켓 확인 화면이 명단 현황과 중지 상태의 조작을 보여
     // 최근 처리 5건 영역: 백엔드 재시작 직후에는 빈 상태
     await expect(page.locator('#recent-title')).toHaveText('최근 처리');
     await expect(page.locator('#recent-empty')).toBeVisible();
+    // 카메라 고급 설정(드라이버 창)은 현장 도구에 있다(누르면 운영 중지 상태 안내만 나온다)
+    await expect(page.locator('#camera-settings')).toBeAttached();
     await page.screenshot({ path: test.info().outputPath('scan-screen.png') });
     expect(errors).toEqual([]);
   } finally {

@@ -32,6 +32,15 @@ test('주문 검색 화면이 실제 명단을 보여 주고 검색·필터·상
 
     await page.locator('input[type=search]').fill('존재하지않는검색어zz');
     await expect(page.locator('#search-empty')).toHaveText('일치하는 주문이 없어요.');
+    // 남은 굿즈 수량: 실제 명단으로 채워지거나(상품별 N개) 모두 받았으면 '남은 상품 없음'
+    await expect(page.locator('#goods-remaining')).toBeVisible();
+    const remainingRows = await page.locator('#goods-remaining-lines .goods-line').count();
+    if (remainingRows === 0) await expect(page.locator('#goods-remaining-empty')).toBeVisible();
+    else {
+      await expect(page.locator('#goods-remaining-lines .goods-line strong').first()).toHaveText(/^\d+개$/);
+      await expect(page.locator('#goods-remaining-empty')).toBeHidden(); // .info의 display가 hidden을 덮던 회귀 방지
+    }
+    await page.locator('#goods-remaining').screenshot({ path: test.info().outputPath('goods-remaining.png') });
     await page.screenshot({ path: test.info().outputPath('orders-screen.png') });
   } finally {
     await app.close();

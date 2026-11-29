@@ -33,6 +33,23 @@ def parse_goods_item(item: str) -> tuple[str, int]:
     return (item or "").strip(), 1
 
 
+def goods_remaining(orders: list[Order], ticket_names: list[str] | set[str]) -> list[tuple[str, int]]:
+    """상품별 남은 배부 수량(주문 수량 − 수령 수량). 입장권으로 분류한 상품은 빼고, 많은 순·같으면 이름순."""
+    totals: dict[str, int] = {}
+    received: dict[str, int] = {}
+    for order in orders or []:
+        general_goods, _ticket_goods = split_order_goods(order.goods, ticket_names)
+        for item in general_goods:
+            name, qty = parse_goods_item(item)
+            if not name:
+                continue
+            totals[name] = totals.get(name, 0) + qty
+            if order.is_received:
+                received[name] = received.get(name, 0) + qty
+    remaining = [(name, qty - received.get(name, 0)) for name, qty in totals.items()]
+    return sorted(((name, left) for name, left in remaining if left > 0), key=lambda pair: (-pair[1], pair[0]))
+
+
 def build_ops_index(operations: list[dict[str, str]] | None) -> dict[str, dict[str, str]]:
     """order_id → 최근 작업 레코드 인덱스를 만든다 (입력은 오래된 순)."""
     index: dict[str, dict[str, str]] = {}
