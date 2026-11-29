@@ -49,6 +49,16 @@ test('주문 검색 화면이 실제 명단을 보여 주고 검색·필터·상
       if (overflowing) await expect(page.locator('#goods-expand')).toBeVisible();
       else await expect(page.locator('#goods-expand')).toBeHidden();
     }
+    // 누가 처리했는지: 수령 완료 행마다 처리 기기(PC 또는 휴대폰 이름), 상세 맨 위에 '처리 기기 · 시각'
+    await page.locator('[data-filter="received"]').click();
+    await expect(page.locator('#order-list')).not.toHaveAttribute('aria-busy', 'true');
+    const receivedRows = page.locator('#order-list .order-row');
+    if (await receivedRows.count()) {
+      await expect(receivedRows.first().locator('.row-device')).not.toHaveText('');
+      await receivedRows.first().click();
+      await expect(page.locator('#order-processed')).toHaveText(/^처리 .+/);
+    }
+    await page.locator('[data-filter="all"]').click();
     // 배치: 상품별 수량이 맨 위 전체 폭, 그 아래 왼쪽 목록·오른쪽 상세(넓은 창)
     const [goods, list, detail] = await Promise.all(['#goods-remaining', '#order-list', '#result'].map((s) => page.locator(s).boundingBox()));
     expect(goods.y).toBeLessThan(list.y);

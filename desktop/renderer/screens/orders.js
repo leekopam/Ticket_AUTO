@@ -31,6 +31,7 @@ export function mount(root, { api, store }) {
   // ── 상세 ──
   const detailBadge = el('span', { className: 'badge', id: 'result-status' });
   const detailName = el('h2', { className: 'order-name' });
+  const detailProcessed = el('p', { className: 'order-processed', id: 'order-processed', hidden: true });
   const detailId = el('p', { className: 'order-id' });
   const detailPhone = el('span', { dataset: { phone: '' } });
   const admission = el('strong', { dataset: { admission: '' } });
@@ -47,6 +48,7 @@ export function mount(root, { api, store }) {
   const detailEmpty = el('p', { className: 'info' }, '목록에서 주문을 고르면 상세가 보여요.');
   const detailBody = el('div', { hidden: true },
     el('div', { className: 'result-top' }, el('span', { className: 'result-context' }, '선택한 주문'), detailBadge),
+    detailProcessed,
     detailName, detailId, el('p', { className: 'order-contact' }, '연락처 ', detailPhone),
     el('div', { className: 'state-pair' },
       el('div', { className: 'state-cell' }, el('span', {}, '입장'), admission),
@@ -127,7 +129,10 @@ export function mount(root, { api, store }) {
     list.replaceChildren(...orders.map((o) => {
       const row = el('button', { className: 'order-row', type: 'button', dataset: { order: o.order_number }, 'aria-controls': 'result', 'aria-pressed': String(o.order_number === view.selected) },
         el('span', {}, el('strong', { className: 'row-name' }, o.name || '이름 없음'), el('small', { className: 'row-meta' }, o.order_number)),
-        el('span', { className: `badge ${o.received ? 'is-success' : ''}` }, o.received ? '수령 완료' : '미수령'));
+        // 수령 완료 주문은 누가 처리했는지(PC 또는 휴대폰 이름)를 배지 아래에 함께 보인다.
+        el('span', { className: 'row-status' },
+          el('span', { className: `badge ${o.received ? 'is-success' : ''}` }, o.received ? '수령 완료' : '미수령'),
+          o.received && o.device_text ? el('small', { className: 'row-device' }, o.device_text) : null));
       row.addEventListener('click', () => { view.selected = o.order_number; actionMessage.textContent = ''; drawList(); drawDetail(); });
       return row;
     }));
@@ -146,6 +151,9 @@ export function mount(root, { api, store }) {
     if (!o) return;
     detailBadge.textContent = o.received ? '수령 완료' : '미수령';
     detailBadge.className = `badge ${o.received ? 'is-success' : ''}`;
+    // 누가·언제 처리했는지를 상세 맨 위에 둔다(처리 내역 칸까지 내려가지 않아도 보이게)
+    detailProcessed.hidden = !o.received;
+    detailProcessed.textContent = o.received ? `처리 ${o.device_text || 'PC'}${o.time_text ? ` · ${o.time_text}` : ''}` : '';
     detailName.textContent = o.name || '이름 없음';
     detailId.textContent = o.order_number;
     detailPhone.textContent = o.phone || '없음';

@@ -85,6 +85,13 @@ class OrdersApiTest(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertEqual([o["order_number"] for o in self.get(q=query)["orders"]], expected)
 
+    def test_phone_processed_order_shows_and_searches_device_name(self) -> None:
+        # 휴대폰이 처리한 주문은 그 휴대폰 이름, 작업 기록 없는 수령은 PC로 표시하고 기기 이름으로 찾을 수 있다
+        self.excel.append_operation({"request_id": "req-1", "order_id": "ORDER-001", "device_id": "abcdef123", "device_name": "창구 폰", "status": "succeeded"})
+        rows = {o["order_number"]: o["device_text"] for o in self.get()["orders"]}
+        self.assertEqual(rows["ORDER-001"], "창구 폰")
+        self.assertEqual([o["order_number"] for o in self.get(q="창구")["orders"]], ["ORDER-001"])
+
     def test_filters_and_rejects_unknown_filter(self) -> None:
         self.assertEqual([o["order_number"] for o in self.get(filter="pending")["orders"]], ["ORDER-002"])
         bad = self.client.get("/local/v1/orders", headers=HEADERS, params={"filter": "x"})
