@@ -27,7 +27,8 @@
 .network-metrics strong { font-size:var(--fs-h2); }
 .device-row { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:16px 0; border-top:1px solid var(--c-line); }
 .platform-desktop[data-template=linear][data-view=setup] .network-monitor { grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 32px; }
-.platform-desktop[data-template=linear][data-view=setup] .network-monitor>.info,.platform-desktop[data-template=linear][data-view=setup] .network-monitor>.network-section:nth-child(2) { grid-column:1/-1; }
+/* 서버·인터넷 품질은 첫 줄에 나란히, 휴대폰 목록은 아래 줄 전체 폭(오른쪽이 비던 배치 정리) */
+.platform-desktop[data-template=linear][data-view=setup] .network-monitor>.info,.platform-desktop[data-template=linear][data-view=setup] #device-manager { grid-column:1/-1; }
 .platform-desktop[data-template=linear][data-view=setup] .setup-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .platform-desktop[data-template=linear][data-view=setup] .setup-step:last-child { grid-column:auto; }
 @media(max-width:1000px) {
@@ -74,13 +75,16 @@
 .pc-paper.order-goods-summary>p { margin:0; }
 @media(min-width:1200px) {
  .platform-desktop[data-template=linear][data-view=orders] .work-content { grid-template-columns:minmax(360px,.9fr) minmax(0,1.1fr); align-items:start; }
+ .platform-desktop[data-template=linear][data-view=orders] .work-content>.work-aside { order:-1; }
 }
 @media(min-width:1200px) and (max-width:1599px) {
  .platform-desktop[data-template=linear][data-view=orders] .order-layout { grid-template-columns:minmax(0,1fr); }
 }
 
-.platform-desktop[data-template=linear][data-view=orders] .order-row { flex-wrap:wrap; }
-.platform-desktop[data-template=linear][data-view=orders] .order-row>span:first-child { min-width:0; max-width:100%; flex-wrap:wrap; gap:8px 16px; }
+.platform-desktop[data-template=linear][data-view=orders] .order-row { flex-wrap:nowrap; }
+/* 이름·주문번호 칸만 줄어들고 수령 상태 배지는 늘 행 오른쪽에 남는다(좁은 창에서 배지가 둘째 줄로 밀려 잘리던 문제) */
+.platform-desktop[data-template=linear][data-view=orders] .order-row>span:first-child { flex:1 1 0; min-width:0; flex-wrap:wrap; gap:8px 16px; }
+.platform-desktop[data-template=linear][data-view=orders] .order-row>.badge { flex-shrink:0; }
 .platform-desktop[data-template=linear][data-view=orders] .order-row .row-name { flex-shrink:0; max-width:100%; overflow-wrap:anywhere; }
 .platform-desktop[data-template=linear][data-view=orders] .order-row .row-meta { min-width:0; margin:0; }
 .platform-desktop[data-template=linear][data-view=orders] .goods-lines { flex-wrap:wrap; }

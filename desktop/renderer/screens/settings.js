@@ -39,13 +39,11 @@ export function mount(root, { api, store }) {
   const triggerField = el('select', { className: 'input', id: 'sound-trigger' }, TRIGGERS.map(([v, l]) => el('option', { value: v }, l)));
   const weightField = el('input', { className: 'input', id: 'sound-weight', type: 'number', min: 0, max: 100, step: 0.01, required: true });
   const valueField = el('input', { className: 'input', id: 'sound-value', maxLength: 160, placeholder: 'N 또는 3, 10, 25' });
-  const activeField = el('input', { id: 'sound-rule-active', type: 'checkbox' });
   const fields = el('fieldset', { id: 'sound-rule-fields', disabled: true },
     el('legend', {}, '선택한 음원 규칙'),
     el('label', {}, '이름', nameField), el('label', {}, '음원 파일', sourceField),
     el('label', {}, '조건', triggerField), el('label', {}, '기본 랜덤 확률 (%)', weightField),
     el('label', { id: 'sound-value-label' }, '조건값', valueField),
-    el('label', { className: 'tools-check' }, activeField, '이 규칙 활성'),
     el('div', { className: 'tools-buttons' },
       el('button', { className: 'btn primary', type: 'submit', 'aria-controls': 'rule-cards' }, '규칙 저장'),
       button('변경 취소', () => drawRuleForm(), { id: 'sound-cancel' }),
@@ -89,12 +87,12 @@ export function mount(root, { api, store }) {
   function drawRuleForm() {
     const rule = selectedRule();
     fields.disabled = !rule;
+    ruleForm.hidden = !rule;
     nameField.value = rule?.name || '';
     sourceField.value = rule?.sound_path || '';
     triggerField.value = rule?.trigger_type || 'always';
     weightField.value = rule ? String(rule.weight) : '';
     valueField.value = rule?.trigger_value || '';
-    activeField.checked = rule ? rule.enabled : false;
     drawTriggerFields();
   }
 
@@ -108,6 +106,8 @@ export function mount(root, { api, store }) {
 
   function drawSound() {
     const s = view.sound;
+    // 규칙이 있으면 늘 하나를 골라 둔다(비활성 빈 편집 칸이 크게 남지 않게).
+    if (view.selected < 0 && s.rules.length) view.selected = 0;
     limits.textContent = `MP3·WAV·M4A · 파일당 ${s.limits.file_mb}MB · 최대 ${s.limits.rules}개`;
     soundEmpty.hidden = s.rules.length > 0;
     addLabel.className = `btn ${s.rules.length ? 'secondary' : 'primary'} tools-file`;
@@ -209,7 +209,8 @@ export function mount(root, { api, store }) {
   ruleForm.addEventListener('submit', (event) => {
     event.preventDefault();
     if (!ruleForm.reportValidity()) return;
-    const rule = { name: nameField.value.trim(), sound_path: sourceField.value, enabled: activeField.checked,
+    // 사용 여부는 목록의 '사용' 체크 한 곳에서만 바꾼다(편집 칸의 같은 체크는 뺐다).
+    const rule = { name: nameField.value.trim(), sound_path: sourceField.value, enabled: selectedRule().enabled,
       weight: Number(weightField.value || 0), trigger_type: triggerField.value, trigger_value: valueField.value.trim() };
     const before = selectedRule();
     const poolChanged = rule.trigger_type !== before.trigger_type || rule.enabled !== before.enabled;

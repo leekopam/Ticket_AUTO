@@ -8,6 +8,7 @@ const PROBLEM_STATES = new Set(['RECOVERING', 'ERROR']);
 // 배지만으로 원인을 알 수 없는 판정: 백엔드가 보낸 사유를 결과 카드에 적는다.
 const REASON_OUTCOMES = new Set(['failed', 'needs_check']);
 const RECONNECT_MS = 1000;
+const LOAD_RETRY_MS = 3000;
 const FRAME_HEADER_BYTES = 8;
 
 let cleanup = [];
@@ -17,15 +18,17 @@ export function mount(root, { api, store }) {
   const fileNote = el('p', { id: 'file-note', role: 'status' });
 
   // ── 머리줄 카메라 선택 ──
-  const cameraSelect = el('select', { className: 'input', id: 'camera', 'aria-describedby': 'camera-preview-note' });
+  const cameraSelect = el('select', { className: 'input', id: 'camera', 'aria-describedby': 'camera-preview-note', disabled: true },
+    el('option', {}, '불러오는 중'));
   const header = createHeader({ title: '티켓 확인', store, tools: [el('div', { className: 'header-camera' }, el('label', { for: 'camera' }, '카메라'), cameraSelect)] });
 
   // ── 명단·운영 바 ──
-  const rosterSummary = el('span', { id: 'excel-filename' });
+  // 첫 조회(카메라 목록 확인 포함, 앱 시작 직후 약 3초) 전에는 '명단 없음·0건'으로 오인하지 않게 불러오는 중으로 둔다.
+  const rosterSummary = el('span', { id: 'excel-filename', className: 'is-loading' }, '불러오는 중');
   const rosterInput = el('input', { id: 'excel', type: 'file', accept: '.xlsx,.xlsm', hidden: true, 'aria-label': '위치폼 엑셀 선택' });
   const chooseButton = button('파일 선택', () => rosterInput.click(), { 'aria-controls': 'excel', 'aria-describedby': 'file-note', dataset: { action: 'choose-excel' } });
   const stopButton = button('스캔 중지', () => stopRuntime(), { id: 'change-roster', 'aria-describedby': 'file-note' });
-  const startButton = button('운영 시작', () => startRuntime(), { id: 'start-operation', variant: 'primary' });
+  const startButton = button('운영 시작', () => startRuntime(), { id: 'start-operation', variant: 'primary', disabled: true });
   const operationBar = el('section', { className: 'operation-bar', 'aria-label': '행사 명단과 운영' },
     el('div', { className: 'excel-control' },
       el('div', { className: 'roster-heading' }, el('strong', {}, '행사 명단'), el('span', { className: 'info' }, '위치폼 · .xlsx')),
@@ -50,8 +53,8 @@ export function mount(root, { api, store }) {
     failed: ['처리 실패', 'is-danger', 'failed', '주문 확인 불가'],
   };
   const RECENT_LIMIT = 5;
-  const received = el('strong', { dataset: { count: 'received' } }, '0');
-  const pending = el('strong', { dataset: { count: 'pending' } }, '0');
+  const received = el('strong', { dataset: { count: 'received' }, 'aria-label': '불러오는 중' }, '—');
+  const pending = el('strong', { dataset: { count: 'pending' }, 'aria-label': '불러오는 중' }, '—');
 
   // ── 현장 도구(카메라·위치폼) ──
   const focusMode = el('select', { className: 'input', id: 'focus-mode' }, el('option', { value: 'auto' }, '자동'), el('option', { value: 'manual' }, '수동'));
@@ -117,7 +120,7 @@ export function mount(root, { api, store }) {
     stopButton.hidden = !view.running;
     stopButton.disabled = state.runtime.state === 'STOPPING';
     chooseButton.disabled = view.running;
-    cameraSelect.disabled = state.runtime.state === 'STARTING' || state.runtime.state === 'STOPPING';
+    cameraSelect.disabled = !view.state || state.runtime.state === 'STARTING' || state.runtime.state === 'STOPPING';
     cameraStatus.textContent = cameraText(state);
     // 로그인 대기·오류는 사유를 늘 보이고, 그 상태가 끝나면 지운다. 스캔별 실패 사유는 판정(drawOutcome)이 채운다.
     if (PROBLEM_STATES.has(state.runtime.state)) {
@@ -200,6 +203,7 @@ export function mount(root, { api, store }) {
 
   function drawScanState(s) {
     view.state = s;
+    cameraSelect.disabled = ['STARTING', 'STOPPING'].includes(store.get().runtime?.state);
     cameraSelect.replaceChildren(...(s.cameras.length ? s.cameras : [{ index: s.camera_index, name: '카메라를 찾지 못함' }])
       .map((c) => el('option', { value: String(c.index), selected: c.index === s.camera_index }, c.name)));
     previewNote.textContent = s.cameras.find((c) => c.index === s.camera_index)?.name || '';
@@ -210,6 +214,9 @@ export function mount(root, { api, store }) {
     if (!s.roster.present) chooseButton.className = 'btn primary';
     received.textContent = String(s.roster.received);
     pending.textContent = String(s.roster.pending);
+    received.removeAttribute('aria-label');
+    pending.removeAttribute('aria-label');
+    rosterSummary.classList.remove('is-loading');
     focusMode.value = s.focus.mode;
     // 카메라가 알려 준 초점 범위를 쓰고, 수동 초점을 지원하지 않으면 슬라이더를 잠근다(기존 앱과 같음).
     if (Number.isFinite(s.focus.min)) focusValue.min = String(s.focus.min);
@@ -258,7 +265,15 @@ export function mount(root, { api, store }) {
       const state = await api.get('/scan');
       if (seq === loadSeq) drawScanState(state);
     } catch (error) {
-      if (seq === loadSeq) announce(fileNote, `티켓 확인 상태를 불러오지 못했어요. ${error.message}`, { error: true });
+      if (seq !== loadSeq) return;
+      announce(fileNote, `티켓 확인 상태를 불러오지 못했어요. ${error.message}`, { error: true });
+      if (!view.state) {
+        // 첫 조회 실패: '불러오는 중'에 멈추지 않게 알리고 잠시 뒤 다시 읽는다.
+        rosterSummary.textContent = '명단 상태를 불러오지 못했어요';
+        rosterSummary.classList.remove('is-loading');
+        clearTimeout(view.retryTimer);
+        view.retryTimer = setTimeout(load, LOAD_RETRY_MS);
+      }
     }
   }
 
@@ -354,7 +369,7 @@ export function mount(root, { api, store }) {
     if (area === 'ordersChanged') load();
   });
   drawRuntime(store.get());
-  cleanup = [off, header.destroy, () => { closed = true; socket?.close(); }];
+  cleanup = [off, header.destroy, () => { closed = true; socket?.close(); clearTimeout(view.retryTimer); }];
   load();
   loadSound();
 }

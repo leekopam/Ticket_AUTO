@@ -34,3 +34,7 @@
 - [Carbon Loading pattern](https://carbondesignsystem.com/patterns/loading-pattern)
 - [Stripe Apps empty state](https://docs.stripe.com/stripe-apps/patterns/empty-state.md), [SIS empty state](https://design.sis.gov.uk/components/empty-state), [Guidewire table states](https://docs.guidewire.com/jutro/documentation/10.13/table-states)
 - [Webconnex check-in scanners](https://www.webconnex.com/blog/3-things-your-check-in-scanners-need-to-know-how-do-on-the-app), [TryBooking scanning best practice](https://learn.trybooking.com/en/articles/41791-best-practice-for-managing-entry-with-scanning), [Playcode check-in apps 2026](https://playcode.io/blog/best-event-check-in-apps-2026)
+
+## 반영 결과 (2026-11-29)
+- 1~5 모두 앱에 반영: 주문 검색 왼쪽 '상품별 수량' 2단(좁은 화면은 목록 먼저), 목록 배지 고정, 첫 진입 '불러오는 중'·'—'(첫 조회 실패 시 안내 후 3초 뒤 재시도), 연결 화면 서버·품질 나란히와 검색칸 테두리·품질 안내 중복 제거, 음원 첫 규칙 자동 선택·편집 칸 활성 체크 제거.
+- 6: 시안에 같은 변경을 옮김(README '2026-11-29 앱과 맞춤'). 시안 검사 7종 통과.

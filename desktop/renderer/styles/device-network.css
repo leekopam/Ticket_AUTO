@@ -7,3 +7,5 @@ body.platform-mobile[data-mobile-theme=dark]{color-scheme:dark;--c-bg:#19212a;--
 /* 기기 처리 이력: 건마다 한 줄, 입장권·상품 구성은 아랫줄 */
 .device-history ul { margin:var(--stack-s) 0 0; padding-left:1.2em; display:grid; gap:var(--stack-s); }
 .device-history .history-goods { display:block; color:var(--c-text-2); overflow-wrap:anywhere; }
+/* 기본 .input은 채움색 위 투명 테두리라 흰 바탕에서 입력칸으로 안 보인다. 검색·필터는 테두리로 입력 단서를 준다. */
+.net-tools .input { background:var(--c-surface); border:1px solid var(--c-line-strong); color:var(--c-text-1); }

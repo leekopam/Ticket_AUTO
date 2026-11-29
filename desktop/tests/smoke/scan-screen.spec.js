@@ -13,6 +13,10 @@ test('티켓 확인 화면이 명단 현황과 중지 상태의 조작을 보여
     await expect(page.locator('#backend-overlay')).toBeHidden({ timeout: 30000 });
     await expect(page.locator('h1')).toHaveText('티켓 확인');
     // 명단이 있으면 주문 수, 새 설치 PC(명단 없음)면 선택 안내와 운영 시작 비활성
+    // 첫 조회 전에는 '명단 없음·0'이 아니라 불러오는 중으로 보인다(로딩과 빈 상태 구분)
+    const early = await page.evaluate(() => [document.querySelector('#excel-filename').textContent, document.querySelector('[data-count="received"]').textContent]);
+    if (early[0] === '불러오는 중') expect(early[1]).toBe('—');
+    else expect(early[0]).not.toBe('');
     await expect(page.locator('#excel-filename')).toHaveText(/^(현재 명단 · 주문 \d+건|명단 파일을 선택하세요)$/, { timeout: 20000 });
     await expect(page.locator('#start-operation')).toBeVisible();
     if ((await page.locator('#excel-filename').textContent()) === '명단 파일을 선택하세요') {
