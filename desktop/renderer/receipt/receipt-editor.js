@@ -208,7 +208,15 @@
     const content=document.createElement('span');content.className='receipt-content';node.append(content);
     if(item.kind==='text') content.textContent=substitute(item.text,doc,sampleMode);
     if(item.kind==='divider') {
-      content.classList.add('receipt-divider');content.style.borderTopStyle=item.lineStyle;content.style.borderTopWidth=item.lineThickness+'px';
+      // 실제 출력처럼 가운데 글자(예: 주문자 정보)가 있으면 글자 양옆에만 선을 그린다.
+      const label=substitute(item.text||'',doc,sampleMode).trim();
+      if(label) {
+        const line=()=>{const s=document.createElement('span');s.className='receipt-divider-line';s.style.borderTopStyle=item.lineStyle;s.style.borderTopWidth=item.lineThickness+'px';return s;};
+        const text=document.createElement('span');text.className='receipt-divider-text';text.textContent=label;
+        content.classList.add('receipt-divider-labeled');content.append(line(),text,line());
+      } else {
+        content.classList.add('receipt-divider');content.style.borderTopStyle=item.lineStyle;content.style.borderTopWidth=item.lineThickness+'px';
+      }
     }
     if(item.kind==='image') {
       const img=document.createElement('img');img.src=item.src==='assets/receipt-logo.png'?'../'+item.src:item.src;img.alt='영수증 로고';img.draggable=false;img.style.objectFit=item.ratio?'contain':'fill';
@@ -235,7 +243,7 @@
     const ids=['element-text','element-x','element-y','element-width','element-height','element-size','element-align','element-bold','element-font','element-visible','element-ratio','line-style','line-thickness','logo-file','delete-element','visibility-tag','qr-square'];
     ids.forEach(id=>$(id).disabled=!item); $('undo-element').disabled=!undoStack.length; $('redo-element').disabled=!redoStack.length;
     if(item?.kind==='qr'&&makerFor!==item.id)fillQrMaker(item);
-    for(const [id,show] of [['text-options',item?.kind==='text'||item?.kind==='qr'],['font-options',item?.kind==='text'],['image-options',item?.kind==='image'],['line-options',item?.kind==='divider'],['qr-options',item?.kind==='qr']]) $(id).hidden=!show;
+    for(const [id,show] of [['text-options',item?.kind==='text'||item?.kind==='qr'||item?.kind==='divider'],['font-options',item?.kind==='text'||item?.kind==='divider'],['image-options',item?.kind==='image'],['line-options',item?.kind==='divider'],['qr-options',item?.kind==='qr']]) $(id).hidden=!show;
     $('element-state').textContent=item?(hiddenReason(item)||'영수증에 표시 중'):'선택한 요소 없음';
     const area=model.height-model.settings.marginTop-model.settings.marginBottom;
     document.querySelectorAll('[data-receipt-align]').forEach(b=>{b.disabled=!item||['top','middle','bottom'].includes(b.dataset.receiptAlign)&&item.h>area;});
@@ -261,7 +269,7 @@
     paper.style.width=width()+'px';paper.style.height=model.height+'px';paper.replaceChildren();$('receipt-element').replaceChildren();drawSettings();
     const names={image:'이미지',qr:'QR 코드',divider:'구분선'};
     model.items.forEach((item,index)=>{
-      fit(item);const label=`${index+1}. ${names[item.kind]||item.text.slice(0,18)}${visible(item)?'':' · '+hiddenReason(item)}`;
+      fit(item);const label=`${index+1}. ${item.kind==='divider'&&item.text?'구분선 · '+item.text.slice(0,18):names[item.kind]||item.text.slice(0,18)}${visible(item)?'':' · '+hiddenReason(item)}`;
       $('receipt-element').add(new Option(label,String(index)));
       const node=document.createElement('button');node.type='button';node.className='receipt-element';node.dataset.kind=item.kind;node.dataset.index=index;node.setAttribute('aria-label',label);node.setAttribute('aria-controls','element-text');
       renderContent(node,item);position(node,item);paper.append(node);
@@ -320,7 +328,7 @@
     remember();const kind=$('element-kind').value,graphic=['image','qr'].includes(kind),w=graphic?160:width()-48,h=graphic?160:60;
     const y=Math.min(2400-h,Math.max(24,...model.items.map(i=>i.y+i.h+16)));
     model.height=Math.max(model.height,Math.min(2400,y+h+24));
-    model.items.push({id:`preview_${Date.now()}_${model.items.length}`,visibilityTag:'',qrSquare:true,kind,text:kind==='qr'?'{{qr_payload}}':'새 문구',x:graphic?(width()-w)/2:24,y,w,h,size:20,bold:false,align:'left',font:'malgun',visible:true,ratio:true,lineStyle:'solid',lineThickness:1,...(kind==='image'?{src:'assets/receipt-logo.png'}:{})});
+    model.items.push({id:`preview_${Date.now()}_${model.items.length}`,visibilityTag:'',qrSquare:true,kind,text:kind==='qr'?'{{qr_payload}}':kind==='divider'?'':'새 문구',x:graphic?(width()-w)/2:24,y,w,h,size:20,bold:false,align:'left',font:'malgun',visible:true,ratio:true,lineStyle:'solid',lineThickness:1,...(kind==='image'?{src:'assets/receipt-logo.png'}:{})});
     if(kind==='image')model.settings.showLogo=true;if(kind==='qr')model.settings.showQr=true;
     selected=model.items.length-1;draw();document.querySelector('.receipt-inspector').scrollTop=0;revealSelected();changed('요소 추가 · 저장 전');
   });
@@ -589,6 +597,23 @@
   });
   $('receipt-test-close').addEventListener('click',closeReceiptTest);
   testDialog.addEventListener('cancel',event=>{event.preventDefault();closeReceiptTest();});
+  // 실제 프린터 출력: 저장된 양식·출력 설정을 쓰므로 저장 전 변경이 있으면 먼저 저장한다(기존 앱과 같음).
+  $('receipt-test-printer').addEventListener('click',async()=>{
+    const button=$('receipt-test-printer');
+    if(dirty&&!await backend.confirm({title:'저장 후 프린터 출력',detail:'저장 전 변경이 있어요. 저장한 뒤 그 양식으로 출력해요.',confirmLabel:'저장 후 출력'}))return;
+    button.disabled=true;
+    try{
+      if(dirty){
+        const snapshot=normalize(JSON.parse(JSON.stringify(model))),revision=editRevision;
+        await backend.save(snapshot);
+        if(revision===editRevision){dirty=false;try{sessionStorage.removeItem(draftKey);}catch{}}
+        hasSaved=true;updateSaveState();
+      }
+      await backend.testPrint();
+      $('receipt-test-note').textContent='';
+    }catch(error){$('receipt-test-note').textContent=error.message;}
+    finally{button.disabled=false;}
+  });
   $('receipt-test-print').addEventListener('click',()=>{
     try{testFrame.contentWindow.focus();testFrame.contentWindow.print();$('receipt-test-print').focus({preventScroll:true});$('receipt-test-note').textContent='';}
     catch{ $('receipt-test-note').textContent='출력 창을 열지 못했어요. 미리보기를 닫고 다시 시도하세요.'; }

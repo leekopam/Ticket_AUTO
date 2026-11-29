@@ -83,8 +83,10 @@ export async function mount(root, ctx, kind = 'general') {
       switchKind: (next) => { unmount(); root.replaceChildren(); mount(root, ctx, next); },
       async save(model) {
         await api.put(`/receipt/layout?kind=${kind}`, await window.ReceiptFormat.write(model));
-        await saveSettings(appSettings(model.settings));
+        // 실제 출력은 앱 설정의 용지 폭을 쓰므로 양식과 함께 맞춘다.
+        await saveSettings({ ...appSettings(model.settings), paper_width: String(model.width) });
       },
+      testPrint: () => api.post(`/receipt/test-print?kind=${kind}`),
       library: {
         list: async () => (await api.get('/receipt/library')).items,
         save: async (name, model) => api.put(`/receipt/library/${encodeURIComponent(name)}`, await window.ReceiptFormat.write(model)),

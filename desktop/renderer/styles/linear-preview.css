@@ -109,7 +109,8 @@
 
 [data-template=linear][data-view=scan] .scan-result>.result-top { grid-column:1/-1; }
 .scan-identity { display:flex; flex-direction:column; align-items:stretch; gap:var(--stack-s); min-width:0; }
-.scan-identity .order-id,.scan-identity .order-contact { margin:0; overflow-wrap:anywhere; }
+.scan-identity .order-id,.scan-identity .order-contact,.scan-identity .order-received { margin:0; overflow-wrap:anywhere; }
+.scan-identity .order-received { font-size:var(--fs-body); color:var(--c-text-2); }
 .scan-identity .status-note { overflow-wrap:anywhere; }
 [data-template=linear][data-view=scan] .purchase-items .goods-lines { max-height:clamp(10em,28vh,16em); overflow:auto; overscroll-behavior-y:contain; scrollbar-gutter:stable; }
 .platform-mobile[data-template=linear][data-view=scan] .scan-result>.purchase-items { margin-top:var(--stack-m); }

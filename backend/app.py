@@ -26,7 +26,7 @@ from backend.logging_setup import setup_file_logging
 from backend.orders_api import create_orders_router
 from backend.process_job import join_kill_on_close_job
 from backend.receipt_api import create_receipt_router
-from backend.scan_api import create_scan_router, order_result
+from backend.scan_api import ORDERS_CHANGED, create_scan_router, order_result
 from backend.settings_api import create_settings_router
 from backend.setup_api import create_setup_router
 from project_paths import ensure_managed_data_file, resolve_project_path
@@ -136,6 +136,8 @@ def main() -> int:
         outcome = {**result, "at": datetime.now().strftime("%H:%M:%S")}
         recent_outcomes.appendleft(outcome)
         hub.publish("scan.outcome", outcome)
+        # 판정은 엑셀 기록이 끝난 뒤에 온다. 수령 집계·주문 목록을 이때 다시 읽게 한다.
+        hub.publish(ORDERS_CHANGED, {})
 
     runtime_manager.set_order_listener(on_order)
     runtime_manager.set_result_listener(on_result)
