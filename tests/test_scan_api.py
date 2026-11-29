@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import tempfile
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -53,9 +54,15 @@ class FakeRuntime:
 
     def apply_scanner_focus_settings(self, mode, value):
         self.calls.append(("focus", mode, value))
+        if mode == "manual" and self.manual_unsupported:
+            return "현재 카메라는 수동 초점을 지원하지 않습니다."
         return "초점 적용"
 
+    manual_unsupported = False
+
     def get_scanner_focus_capability(self):
+        if self.manual_unsupported:
+            return SimpleNamespace(manual_focus_supported=False, focus_min=None, focus_max=None)
         return None
 
     def open_witchform_login_page(self):
@@ -123,6 +130,14 @@ class ScanApiTest(unittest.TestCase):
         self.client.post("/local/v1/scan/stop", headers=HEADERS)
         self.assertEqual(self.runtime.calls, [("start",), ("camera", 1), ("stop",)])
         self.assertEqual(self.settings_store.load().camera_index, 1)
+
+    def test_rejected_manual_focus_reverts_to_auto(self) -> None:
+        self.runtime.manual_unsupported = True
+        data = self.client.put("/local/v1/scan/focus", headers=HEADERS, json={"mode": "manual", "value": 8.5}).json()
+        self.assertEqual(data["focus"]["mode"], "auto")
+        self.assertIn("지원하지 않습니다", data["message"])
+        saved = self.settings_store.load()
+        self.assertEqual((saved.scanner_focus_mode, saved.scanner_manual_focus_value), ("auto", None))
 
     def test_manual_focus_requires_value(self) -> None:
         missing = self.client.put("/local/v1/scan/focus", headers=HEADERS, json={"mode": "manual"})

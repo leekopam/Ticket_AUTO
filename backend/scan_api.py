@@ -155,7 +155,14 @@ def create_scan_router(
         settings.scanner_manual_focus_value = body.value
         settings_store.save(settings)
         message = runtime_manager.apply_scanner_focus_settings(body.mode, body.value)
-        return {"ok": True, "message": message or "초점 설정을 저장했어요.", "focus": focus_state(settings)}
+        state = focus_state(settings)
+        if body.mode == "manual" and state["manual_supported"] is False:
+            # 카메라가 수동 초점을 거부하면 자동으로 되돌려 저장한다(기존 앱과 같음). 화면과 실제 동작이 어긋나지 않게.
+            settings.scanner_focus_mode = "auto"
+            settings.scanner_manual_focus_value = None
+            settings_store.save(settings)
+            state = focus_state(settings)
+        return {"ok": True, "message": message or "초점 설정을 저장했어요.", "focus": state}
 
     @router.post("/witchform/open")
     def open_witchform():

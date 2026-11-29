@@ -289,7 +289,12 @@ export function mount(root, { api, store }) {
   async function saveFocus() {
     const body = { mode: focusMode.value, value: focusMode.value === 'manual' ? Number(focusValue.value) : null };
     const outcome = await act(() => api.put('/scan/focus', body), fieldStatus);
-    if (outcome) announce(fieldStatus, outcome.message);
+    if (!outcome) return;
+    announce(fieldStatus, outcome.message);
+    // 카메라가 수동 초점을 거부해 자동으로 되돌린 경우 화면도 맞춘다.
+    focusMode.value = outcome.focus.mode;
+    view.manualFocusUnsupported = outcome.focus.manual_supported === false;
+    focusValue.disabled = outcome.focus.mode !== 'manual' || view.manualFocusUnsupported;
   }
 
   rosterInput.addEventListener('change', async () => {
