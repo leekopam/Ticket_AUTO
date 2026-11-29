@@ -4,3 +4,6 @@ body.platform-mobile[data-mobile-theme=dark]{color-scheme:dark;--c-bg:#19212a;--
 .platform-mobile[data-template="linear"] .mobile-bottom{grid-template-columns:repeat(5,minmax(0,1fr))}
 .net-refresh{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 #reset-device-filter[hidden]{display:none}
+/* 기기 처리 이력: 건마다 한 줄, 입장권·상품 구성은 아랫줄 */
+.device-history ul { margin:var(--stack-s) 0 0; padding-left:1.2em; display:grid; gap:var(--stack-s); }
+.device-history .history-goods { display:block; color:var(--c-text-2); overflow-wrap:anywhere; }

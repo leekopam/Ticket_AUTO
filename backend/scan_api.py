@@ -163,6 +163,13 @@ def create_scan_router(
             return error_response("WITCHFORM_UNAVAILABLE", "운영을 시작한 뒤 위치폼을 열 수 있어요.", 409)
         return {"ok": True}
 
+    @router.post("/camera/settings")
+    def open_camera_settings():
+        # 노출·초점이 안 맞을 때 카메라 드라이버(Windows/제조사) 설정 창을 연다. 운영 중 카메라에만 열린다.
+        if not runtime_manager.open_scanner_camera_settings():
+            return error_response("CAMERA_SETTINGS_UNAVAILABLE", "운영 중인 카메라의 설정 창을 열지 못했어요. 운영을 시작했는지 확인하세요.", 409)
+        return {"ok": True}
+
     @router.post("/witchform/relogin")
     def relogin():
         if not runtime_manager.relogin():

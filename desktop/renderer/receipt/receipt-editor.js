@@ -22,6 +22,12 @@
       .catch(error=>{outputControls();say(error.message);});
   }
   outputControls();
+  // 저장된 프린터가 이 PC에 없으면 기본 프린터(없으면 첫 프린터)로 바꿔 저장한다(기존 앱과 같음). 없는 이름으로 출력하다 실패하지 않게 한다.
+  if(backend.printerNames?.length && !backend.printerNames.includes(output.printer)){
+    const fallback=backend.printerNames.includes(backend.defaultPrinter)?backend.defaultPrinter:backend.printerNames[0];
+    $('receipt-printer').value=fallback;
+    backend.saveSettings({printer_name:fallback}).then(()=>{output.printer=fallback;}).catch(error=>{outputControls();say(error.message);});
+  }
   $('receipt-printer').addEventListener('change',changeOutput);
   document.querySelectorAll('[data-ticket-product]').forEach(input=>input.addEventListener('change',changeOutput));
   $('receipt-type').value=receiptType;
@@ -76,8 +82,13 @@
   model=normalize(model);
   const tagLabels={'(없음)':'기존 양식의 미연결 필드',order_number:'주문번호',buyer_name:'구매자 이름',buyer_phone:'연락처',seat:'좌석',goods_lines:'일반 상품',ticket_lines:'입장권',url:'주문 URL',event_title:'행사명',qr_payload:'QR 내용',show_logo:'로고 설정값 존재',show_qr:'QR 설정값 존재',logo_path:'로고 경로',etc_lines:'기타 문구'};
   for(const tag of ReceiptFormat.tags)$('visibility-tag').add(new Option(tagLabels[tag]||tag,tag));
-  function sharedPrint() { return typeof backend.settings.qr_scan_auto_print_enabled==='boolean'?backend.settings.qr_scan_auto_print_enabled:model.settings.autoPrint; }
-  model.settings.autoPrint=sharedPrint();
+  // 바로 저장하는 출력 설정(자동 출력·상품 영수증 추가 출력)은 앱 설정이 원본이다.
+  // 되돌리기·초안·가져오기로 모델을 바꿔도 이 값은 앱 설정으로 다시 맞춘다(양식 저장이 옛 값으로 덮지 않게).
+  function applyShared(settings) {
+    if(typeof backend.settings.qr_scan_auto_print_enabled==='boolean')settings.autoPrint=backend.settings.qr_scan_auto_print_enabled;
+    if(typeof backend.settings.print_product_receipt==='boolean')settings.productReceipt=backend.settings.print_product_receipt;
+  }
+  applyShared(model.settings);
 
   function stash(value=model) {
     editRevision++;dirty=true;updateSaveState();
@@ -88,7 +99,7 @@
   function updateSaveState() { $('save-state').textContent=dirty?'배치 · 저장 전':hasSaved?'배치 · 저장됨':'기본 배치 · 미저장'; }
   function pushUndo(snapshot) { undoStack.push(snapshot);if(undoStack.length>HISTORY_LIMIT)undoStack.shift();redoStack=[]; }
   function remember() { pushUndo(JSON.stringify(model)); }
-  function restore(snapshot) { model=normalize(JSON.parse(snapshot));model.settings.autoPrint=sharedPrint();selected=Math.min(selected,model.items.length-1); }
+  function restore(snapshot) { model=normalize(JSON.parse(snapshot));applyShared(model.settings);selected=Math.min(selected,model.items.length-1); }
   function undo() {
     if(!undoStack.length||drag)return;redoStack.push(JSON.stringify(model));restore(undoStack.pop());
     draw();changed(`되돌렸어요 · 남은 되돌리기 ${undoStack.length}단계`);
@@ -117,7 +128,7 @@
   function clearSnapGuides() { paper.querySelectorAll('.receipt-snap-guide').forEach(n=>n.remove()); }
   function cancelDrag() {
     if(!drag)return false;
-    model=JSON.parse(drag.before);model.settings.autoPrint=sharedPrint();
+    model=JSON.parse(drag.before);applyShared(model.settings);
     if(drag.pushed){undoStack.pop();redoStack=drag.redo;}drag=null;
     clearSnapGuides();draw();
     paper.querySelector(`[data-index="${selected}"]`)?.focus({preventScroll:true});
@@ -317,11 +328,21 @@
     fit(item);draw();changed('요소 변경 · 저장 전');
   }));
   for(const [id,k] of [['element-visible','visible'],['element-ratio','ratio'],['qr-square','qrSquare']]) $(id).addEventListener('change',()=>{if(!model.items[selected])return;remember();model.items[selected][k]=$(id).checked;draw();changed('요소 설정 변경 · 저장 전');});
-  for(const [id,k] of [['receipt-dpi','dpi'],['margin-top','marginTop'],['margin-bottom','marginBottom'],['event-title','eventTitle'],['qr-template','qrTemplate'],['product-receipt','productReceipt'],['show-logo','showLogo'],['show-qr','showQr']]) $(id).addEventListener('change',()=>{
+  for(const [id,k] of [['receipt-dpi','dpi'],['margin-top','marginTop'],['margin-bottom','marginBottom'],['event-title','eventTitle'],['qr-template','qrTemplate'],['show-logo','showLogo'],['show-qr','showQr']]) $(id).addEventListener('change',()=>{
     remember();model.settings[k]=$(id).type==='checkbox'?$(id).checked:['dpi','marginTop','marginBottom'].includes(k)?Number($(id).value):$(id).value;
-    model=normalize(model);draw();changed('출력 설정 시연 변경 · 실제 앱 미반영');
+    model=normalize(model);draw();changed('출력 설정 변경 · 저장 전');
   });
-  $('paper-width').addEventListener('change',()=>{remember();model.width=Number($('paper-width').value);draw();changed('용지 폭 변경 · 저장 전');});
+  // 용지 폭을 바꾸면 요소의 가로 위치·너비를 비율대로 옮긴다(기존 앱과 같음, 찌그러짐 방지).
+  $('paper-width').addEventListener('change',()=>{
+    remember();const before=width();model.width=Number($('paper-width').value);const ratio=width()/before;
+    if(ratio!==1)for(const item of model.items){
+      item.x=Math.round(item.x*ratio);item.w=Math.max(10,Math.round(item.w*ratio));
+      if(item.kind==='image'&&item.ratio)item.h=Math.max(1,Math.round(item.h*ratio));
+      if(item.kind==='qr'&&item.qrSquare)item.h=item.w;
+      fit(item);
+    }
+    draw();changed('용지 폭 변경 · 저장 전');
+  });
   $('paper-height').addEventListener('change',()=>{remember();model.height=clamp($('paper-height').value,120,2400);draw();changed('용지 높이 변경 · 저장 전');});
   $('add-element').addEventListener('click',()=>{
     if(model.items.length>=MAX_ITEMS){say('양식에는 최대 30개 요소까지 배치할 수 있어요.');return;}
@@ -412,6 +433,13 @@
     const kinds={url:'URL',wifi:'Wi-Fi',text:'안내문'};changed(`${kinds[$('qr-type').value]} QR 적용 · 저장 전 · 되돌리기 가능`);
   });
   showQrType();
+  // 상품 영수증 추가 출력은 자동 출력처럼 바로 저장한다(기존 앱과 같음).
+  $('product-receipt').addEventListener('change',()=>{
+    const enabled=$('product-receipt').checked;
+    backend.saveSettings({print_product_receipt:enabled})
+      .then(()=>{model.settings.productReceipt=enabled;say('');})
+      .catch(error=>{$('product-receipt').checked=model.settings.productReceipt;say(error.message);});
+  });
   $('auto-print').addEventListener('change',()=>{
     const enabled=$('auto-print').checked;
     backend.saveSettings({qr_scan_auto_print_enabled:enabled})
@@ -468,7 +496,7 @@
   $('apply-import').addEventListener('click',()=>{
     if(!importCandidate)return;
     if(importCandidate.revision!==editRevision||drag){closeImport('미리보기 중 편집이 바뀌어 적용하지 않았어요. 파일을 다시 선택해주세요.');return;}
-    const next=importCandidate.doc;next.settings.autoPrint=sharedPrint();remember();model=next;selected=0;
+    const next=importCandidate.doc;applyShared(next.settings);remember();model=next;selected=0;
     closeImport();draw();changed('');$('receipt-element').focus({preventScroll:true});
   });
   $('import-layout').addEventListener('change',async()=>{

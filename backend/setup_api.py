@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 
 PREFIX = f"{API_PREFIX}/setup"
 DEVICES_CHANGED = "devices.changed"
+# 처리 기기 표기에서 PC를 가리키는 이름(휴대폰 별칭으로 쓸 수 없음)
+PC_DEVICE_NAME = "PC 본체"
 # 화면에 필요 없는 Flet 색 값은 응답에서 뺀다(Electron은 status_key·quality_key로 색을 정한다).
 _FLET_ONLY_FIELDS = {"status_bgcolor", "status_color"}
 # 요청 본문 상한(실제 저장 길이는 pairing_service.sanitize_alias가 자른다).
@@ -139,8 +141,16 @@ def create_setup_router(
     # 이름 변경은 아래 일반 기기 작업 경로보다 먼저 등록해야 action=rename으로 잡히지 않는다.
     @router.post("/devices/{record_id}/rename")
     def rename(record_id: str, body: RenameBody):
-        if not body.alias.strip():
+        alias = body.alias.strip()
+        if not alias:
             return error_response("INVALID_ALIAS", "기기 이름을 입력하세요.", 422)
+        # 처리 내역에서 기기를 구분할 수 있게 PC 이름·다른 휴대폰 이름과 겹치지 않게 한다(대소문자 무관, 기존 앱과 같음).
+        taken = any(
+            d.record_id != record_id and (d.custom_name or d.reported_name or "").strip().lower() == alias.lower()
+            for d in phone_link.list_devices()
+        )
+        if alias == PC_DEVICE_NAME or taken:
+            return error_response("DUPLICATE_ALIAS", "이미 사용 중인 이름이에요. 다른 이름을 입력하세요.", 422)
         if not phone_link.rename_device(record_id, body.alias):
             return error_response("RENAME_FAILED", "기기 이름을 저장하지 못했어요.", 409)
         changed()

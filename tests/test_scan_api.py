@@ -64,6 +64,10 @@ class FakeRuntime:
     def relogin(self):
         return self.state == "RUNNING"
 
+    def open_scanner_camera_settings(self):
+        self.calls.append(("camera_settings",))
+        return self.state == "RUNNING"
+
 
 class FakeCameras:
     def list_cameras(self):
@@ -126,6 +130,12 @@ class ScanApiTest(unittest.TestCase):
         self.assertEqual(missing.status_code, 422)
         self.assertEqual(ok.json()["message"], "초점 적용")
         self.assertEqual(self.settings_store.load().scanner_focus_mode, "manual")
+
+    def test_camera_settings_open_only_while_running(self) -> None:
+        url = "/local/v1/scan/camera/settings"
+        self.assertEqual(self.client.post(url, headers=HEADERS).json()["error"]["code"], "CAMERA_SETTINGS_UNAVAILABLE")
+        self.client.post("/local/v1/scan/start", headers=HEADERS)
+        self.assertEqual(self.client.post(url, headers=HEADERS).json(), {"ok": True})
 
     def test_witchform_needs_running_runtime(self) -> None:
         self.assertEqual(self.client.post("/local/v1/scan/witchform/open", headers=HEADERS).status_code, 409)

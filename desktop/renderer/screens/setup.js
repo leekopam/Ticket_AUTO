@@ -164,12 +164,17 @@ export function mount(root, { api, store }) {
     tools.append(button('등록 제거', async () => {
       if (await confirmAction({ title: '등록 제거', detail: '다시 사용하려면 연결 QR을 스캔해 승인받아야 해요.', confirmLabel: '등록 제거', danger: true })) await act(path('forget'), '');
     }));
-    const historyBox = el('p', { className: 'info' });
+    // 처리 이력: 건마다 시각·주문·주문자와 그 휴대폰이 내준 입장권·상품 구성(기존 앱과 같음)
+    const historyBox = el('div', { className: 'info device-history' });
     tools.append(button('처리 이력 보기', async () => {
       historyBox.textContent = '불러오는 중';
       try {
         const { items } = await api.get(`/setup/devices/${encodeURIComponent(device.record_id)}/history`);
-        historyBox.textContent = items.length ? items.map((i) => `${i.time_text} · ${i.order_id} · ${i.customer_name}`).join(' / ') : '이 기기의 처리 이력 없음';
+        if (!items.length) { historyBox.textContent = '이 기기의 처리 이력 없음'; return; }
+        historyBox.replaceChildren(el('ul', {}, items.map((i) => {
+          const contents = [...i.ticket_items, ...i.goods_items].join(' · ');
+          return el('li', {}, `${i.time_text} · ${i.order_id} · ${i.customer_name}`, contents ? el('span', { className: 'history-goods' }, contents) : null);
+        })));
       } catch (error) {
         historyBox.textContent = error.message;
       }

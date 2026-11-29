@@ -64,6 +64,7 @@ export function mount(root, { api, store }) {
       el('label', {}, '초점 모드', focusMode),
       el('label', {}, '수동 초점 ', focusValue, focusOutput),
       fieldStatus,
+      button('카메라 고급 설정', () => witchform('/scan/camera/settings'), { id: 'camera-settings' }),
       button('위치폼 열기', () => witchform('/scan/witchform/open')),
       button('위치폼 재로그인', () => witchform('/scan/witchform/relogin'))));
 
@@ -97,11 +98,13 @@ export function mount(root, { api, store }) {
   const resultContact = el('p', { className: 'order-contact', hidden: true }, '연락처 ', resultPhone);
   const statusNote = el('p', { className: 'status-note', role: 'status' });
   const receivedAt = el('p', { className: 'order-received', id: 'order-received', hidden: true });
+  const seatLine = el('p', { className: 'order-received', id: 'order-seat', hidden: true });
+  const ticketLine = el('p', { className: 'order-received', id: 'order-tickets', hidden: true });
   const goodsLines = el('div', { className: 'goods-lines', tabIndex: 0, 'aria-label': '스캔한 주문의 굿즈 목록' });
   const purchase = el('section', { className: 'purchase-items', 'aria-label': '추가 구매 상품', hidden: true }, el('h3', {}, '추가 구매 상품'), goodsLines);
   const result = el('section', { className: 'result-panel scan-result', id: 'result', 'aria-label': '처리 결과', 'aria-live': 'polite' },
     el('div', { className: 'result-top' }, resultStatus),
-    el('div', { className: 'scan-identity' }, resultName, resultId, resultContact, receivedAt, statusNote),
+    el('div', { className: 'scan-identity' }, resultName, resultId, resultContact, seatLine, ticketLine, receivedAt, statusNote),
     purchase);
 
   root.append(header.element, operationBar, el('div', { className: 'work-content' }, aside,
@@ -140,6 +143,11 @@ export function mount(root, { api, store }) {
     resultId.textContent = order.order_number;
     resultPhone.textContent = order.phone || '없음';
     resultContact.hidden = false;
+    // 좌석·입장권(기존 앱 결과 카드와 같음). 없으면 줄을 숨긴다.
+    seatLine.hidden = !order.seat;
+    seatLine.textContent = order.seat ? `좌석 ${order.seat}` : '';
+    ticketLine.hidden = !order.ticket_items?.length;
+    ticketLine.textContent = order.ticket_items?.length ? `입장권 ${order.ticket_items.join(', ')}` : '';
     receivedAt.hidden = !order.received_at;
     receivedAt.textContent = order.received_at ? `수령 시각 ${order.received_at}` : '';
     purchase.hidden = !order.goods_items.length;
@@ -167,6 +175,8 @@ export function mount(root, { api, store }) {
       resultId.textContent = outcome.order_id || '';
       resultContact.hidden = true;
       receivedAt.hidden = true;
+      seatLine.hidden = true;
+      ticketLine.hidden = true;
       purchase.hidden = true;
     }
   }

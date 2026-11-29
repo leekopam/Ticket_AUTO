@@ -56,6 +56,17 @@ export function mount(root, { api, store }) {
     el('div', { className: 'result-actions' }, previewButton, printButton));
   const detail = el('section', { className: 'result-panel', id: 'result', tabIndex: -1, 'aria-label': '선택한 주문 상세', 'aria-live': 'polite' }, detailEmpty, detailBody, actionMessage);
 
+  // ── 남은 굿즈: 입장권 제외, 행사 전체 기준 ──
+  const remainingLines = el('div', { className: 'goods-lines', id: 'goods-remaining-lines' });
+  const remainingEmpty = el('p', { className: 'info', id: 'goods-remaining-empty', hidden: true }, '남은 상품 없음');
+  const remainingSection = el('details', { className: 'field-tools', id: 'goods-remaining', open: true },
+    el('summary', {}, '남은 굿즈 수량'), remainingLines, remainingEmpty);
+
+  function drawRemaining(items = []) {
+    remainingLines.replaceChildren(...items.map((item) => el('div', { className: 'goods-line' }, el('span', {}, item.name), el('strong', {}, `${item.remaining}개`))));
+    remainingEmpty.hidden = items.length > 0;
+  }
+
   // ── 처리 기록 관리 ──
   const resetStatus = el('p', { role: 'status' });
   const resetButton = button('처리 기록 초기화…', () => resetProcessing(), { dataset: { action: 'reset-log' } });
@@ -63,7 +74,7 @@ export function mount(root, { api, store }) {
     el('div', {}, el('p', {}, '운영을 중지한 뒤 현재 행사의 수령 기록을 비울 수 있어요. 명단은 유지되고 백업(data.xlsx.bak)이 남아요.'), resetButton, resetStatus));
 
   root.append(header.element, el('div', { className: 'work-content' },
-    el('main', { className: 'work-main' }, el('div', { className: 'order-layout' }, listSection, detail), recordTools)));
+    el('main', { className: 'work-main' }, el('div', { className: 'order-layout' }, listSection, detail), remainingSection, recordTools)));
 
   function setFilter(key) {
     view.filter = key;
@@ -127,6 +138,7 @@ export function mount(root, { api, store }) {
       if (view.selected && !view.data.orders.some((o) => o.order_number === view.selected)) view.selected = null;
       drawList();
       drawDetail();
+      drawRemaining(view.data.goods_remaining);
     } catch (error) {
       empty.hidden = false;
       empty.textContent = `주문을 불러오지 못했어요. ${error.message}`;

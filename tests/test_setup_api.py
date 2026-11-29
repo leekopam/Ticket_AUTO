@@ -139,6 +139,14 @@ class SetupApiTest(unittest.TestCase):
         self.assertEqual(ok.status_code, 200)
         self.assertEqual(expired.json()["error"]["code"], "APPROVE_EXPIRED")
 
+    def test_rename_rejects_pc_name_and_other_phone_names(self) -> None:
+        url = "/local/v1/setup/devices/uid:a/rename"
+        for alias in ("PC 본체", "galaxy b"):
+            response = self.client.post(url, headers=HEADERS, json={"alias": alias})
+            self.assertEqual(response.json()["error"]["code"], "DUPLICATE_ALIAS", alias)
+        # 자기 자신의 현재 이름은 다시 저장할 수 있다
+        self.assertEqual(self.client.post(url, headers=HEADERS, json={"alias": "창구 1"}).status_code, 200)
+
     def test_rename_is_not_swallowed_by_generic_device_action(self) -> None:
         response = self.client.post("/local/v1/setup/devices/uid:a/rename", headers=HEADERS, json={"alias": "창구 2"})
         self.assertEqual(response.status_code, 200)
