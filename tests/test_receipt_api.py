@@ -36,6 +36,12 @@ class FakePrinters:
     def get_default_printer(self):
         return "창구 1"
 
+    def __init__(self) -> None:
+        self.printed: list[tuple[str | None, str]] = []
+
+    def print_image(self, *, image, printer_name, job_name) -> None:
+        self.printed.append((printer_name, job_name))
+
 
 class FakeExcel:
     def get_product_names(self):
@@ -49,9 +55,10 @@ class ReceiptApiTest(unittest.TestCase):
         settings = ReceiptSettings(template_path=str(root / "general.json"), product_template_path=str(root / "product.json"))
         self.settings_store = ReceiptSettingsStore(str(root / "receipt.json"))
         self.settings_store.save(settings)
+        self.printers = FakePrinters()
         self.canvas = ReceiptCanvasStore(default_layout_path=str(root / "default.json"), asset_dir=str(root / "assets"))
         router = create_receipt_router(
-            settings_store=self.settings_store, canvas_store=self.canvas, printer_service=FakePrinters(),
+            settings_store=self.settings_store, canvas_store=self.canvas, printer_service=self.printers,
             excel_provider=FakeExcel, library_dir=root / "library",
         )
         app = create_local_api_app(token="t", port=PORT, hub=EventHub(), snapshot_provider=dict,
@@ -93,6 +100,24 @@ class ReceiptApiTest(unittest.TestCase):
         settings = response.json()["settings"]
         self.assertEqual((settings["printer_name"], settings["ticket_product_names"]), ("창구 2", ["일반 입장권"]))
         self.assertEqual(self.settings_store.load().printer_dpi, ReceiptSettings().printer_dpi)
+
+    def test_paper_width_is_saved_for_printing(self) -> None:
+        put = lambda body: self.client.put("/local/v1/receipt/settings", headers=HEADERS, json=body)
+        self.assertEqual(put({"paper_width": "58"}).json()["settings"]["paper_width"], "58")
+        self.assertEqual(self.settings_store.load().paper_width, "58")
+        self.assertEqual(put({"paper_width": "60"}).status_code, 422)
+
+    def test_test_print_sends_sample_order_to_configured_printer(self) -> None:
+        self.client.put("/local/v1/receipt/settings", headers=HEADERS, json={"printer_name": "창구 2", "print_product_receipt": False})
+        response = self.client.post("/local/v1/receipt/test-print", headers=HEADERS)
+        self.assertEqual(response.json(), {"ok": True})
+        self.assertEqual([name for name, _job in self.printers.printed], ["창구 2"])
+
+    def test_product_test_print_prints_product_layout_once(self) -> None:
+        self.client.put("/local/v1/receipt/settings", headers=HEADERS, json={"print_product_receipt": False})
+        response = self.client.post("/local/v1/receipt/test-print", headers=HEADERS, params={"kind": "product"})
+        self.assertEqual(response.json(), {"ok": True})
+        self.assertEqual([job for _name, job in self.printers.printed], ["ProductReceipt_Test"])
 
     def test_preview_renders_unsaved_layout(self) -> None:
         response = self.client.post("/local/v1/receipt/preview", headers=HEADERS, content=json.dumps(create_default_document().to_dict()))

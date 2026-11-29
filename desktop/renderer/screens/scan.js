@@ -4,6 +4,9 @@ import { announce, button, el } from '../lib/dom.js';
 import { createHeader, runtimeLabel } from '../lib/header.js';
 
 const ACTIVE_STATES = new Set(['STARTING', 'RUNNING', 'RECOVERING', 'STOPPING']);
+const PROBLEM_STATES = new Set(['RECOVERING', 'ERROR']);
+// 배지만으로 원인을 알 수 없는 판정: 백엔드가 보낸 사유를 결과 카드에 적는다.
+const REASON_OUTCOMES = new Set(['failed', 'needs_check']);
 const RECONNECT_MS = 1000;
 const FRAME_HEADER_BYTES = 8;
 
@@ -93,11 +96,12 @@ export function mount(root, { api, store }) {
   const resultPhone = el('span', { dataset: { phone: '' } });
   const resultContact = el('p', { className: 'order-contact', hidden: true }, '연락처 ', resultPhone);
   const statusNote = el('p', { className: 'status-note', role: 'status' });
+  const receivedAt = el('p', { className: 'order-received', id: 'order-received', hidden: true });
   const goodsLines = el('div', { className: 'goods-lines', tabIndex: 0, 'aria-label': '스캔한 주문의 굿즈 목록' });
   const purchase = el('section', { className: 'purchase-items', 'aria-label': '추가 구매 상품', hidden: true }, el('h3', {}, '추가 구매 상품'), goodsLines);
   const result = el('section', { className: 'result-panel scan-result', id: 'result', 'aria-label': '처리 결과', 'aria-live': 'polite' },
     el('div', { className: 'result-top' }, resultStatus),
-    el('div', { className: 'scan-identity' }, resultName, resultId, resultContact, statusNote),
+    el('div', { className: 'scan-identity' }, resultName, resultId, resultContact, receivedAt, statusNote),
     purchase);
 
   root.append(header.element, operationBar, el('div', { className: 'work-content' }, aside,
@@ -112,7 +116,14 @@ export function mount(root, { api, store }) {
     chooseButton.disabled = view.running;
     cameraSelect.disabled = state.runtime.state === 'STARTING' || state.runtime.state === 'STOPPING';
     cameraStatus.textContent = view.running ? (state.runtime.state === 'RUNNING' ? '다음 QR 대기' : runtimeLabel(state.runtime.state)) : '중지됨';
-    if (state.runtime.message && view.lastResult) statusNote.textContent = state.runtime.message;
+    // 로그인 대기·오류는 사유를 늘 보이고, 그 상태가 끝나면 지운다. 스캔별 실패 사유는 판정(drawOutcome)이 채운다.
+    if (PROBLEM_STATES.has(state.runtime.state)) {
+      statusNote.textContent = state.runtime.message || '';
+      view.noteFromRuntime = true;
+    } else if (view.noteFromRuntime) {
+      statusNote.textContent = '';
+      view.noteFromRuntime = false;
+    }
     document.body.dataset.stage = view.outcomeStage || (state.runtime.state === 'ERROR' ? 'print-error' : view.lastResult ? 'processing' : 'idle');
   }
 
@@ -129,6 +140,8 @@ export function mount(root, { api, store }) {
     resultId.textContent = order.order_number;
     resultPhone.textContent = order.phone || '없음';
     resultContact.hidden = false;
+    receivedAt.hidden = !order.received_at;
+    receivedAt.textContent = order.received_at ? `수령 시각 ${order.received_at}` : '';
     purchase.hidden = !order.goods_items.length;
     goodsLines.replaceChildren(...order.goods_items.map((item) => el('div', { className: 'goods-line' }, el('span', {}, item))));
   }
@@ -140,6 +153,12 @@ export function mount(root, { api, store }) {
     resultStatus.textContent = label;
     resultStatus.className = `badge ${tone}`;
     resultStatus.dataset.outcome = kind;
+    if (REASON_OUTCOMES.has(outcome.outcome)) {
+      statusNote.textContent = outcome.message || '';
+      view.noteFromRuntime = false;
+    } else if (!view.noteFromRuntime) {
+      statusNote.textContent = ''; // 로그인 대기·오류 사유는 판정으로 지우지 않는다
+    }
     // 판정한 주문이 화면의 주문과 다르면(명단 없음·취소·확인 불가) 직전 손님 정보를 지운다.
     const sameOrder = view.lastResult && outcome.order_id && view.lastResult.order_number === outcome.order_id;
     if (!sameOrder) {
@@ -147,6 +166,7 @@ export function mount(root, { api, store }) {
       resultName.textContent = outcome.name || unknownName || '주문 확인 불가';
       resultId.textContent = outcome.order_id || '';
       resultContact.hidden = true;
+      receivedAt.hidden = true;
       purchase.hidden = true;
     }
   }

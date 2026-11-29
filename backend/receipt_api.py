@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import tempfile
+import threading
 from pathlib import Path
 from typing import Callable, Literal
 
@@ -22,7 +23,12 @@ from models.receipt_settings_model import (
 )
 from services.excel_service import ExcelService
 from services.receipt_canvas_store import ReceiptCanvasStore
-from services.receipt_print_pipeline import preview_sample_order, render_receipt_preview_base64
+from services.receipt_print_pipeline import (
+    preview_sample_order,
+    print_test_receipt,
+    render_order_receipt,
+    render_receipt_preview_base64,
+)
 from services.receipt_settings_store import ReceiptSettingsStore
 
 logger = logging.getLogger(__name__)
@@ -39,6 +45,8 @@ class OutputSettingsBody(BaseModel):
     """두 양식이 함께 쓰는 출력 설정. 보낸 항목만 바꾼다."""
 
     printer_name: str | None = Field(default=None, max_length=256)
+    # 실제 출력이 쓰는 용지 폭. 양식 저장 때 편집기 용지 폭을 함께 보낸다(기존 앱과 같음).
+    paper_width: Literal["58", "80"] | None = None
     printer_dpi: int | None = Field(default=None, ge=72, le=600)
     margin_top: int | None = Field(default=None, ge=0, le=200)
     margin_bottom: int | None = Field(default=None, ge=0, le=200)
@@ -70,6 +78,7 @@ def create_receipt_router(
     library_dir: Path,
 ) -> APIRouter:
     router = APIRouter(prefix=PREFIX)
+    print_lock = threading.Lock()
 
     async def read_layout_body(request: Request):
         raw = await request.body()
@@ -151,6 +160,26 @@ def create_receipt_router(
                 logger.warning("영수증 미리보기 실패", exc_info=True)
                 return error_response("PREVIEW_FAILED", f"미리보기를 만들지 못했어요. {exc}", 409)
         return {"images": [{"label": label, "png_base64": data} for label, data in images[:1]]}
+
+    @router.post("/test-print")
+    def test_print(kind: LayoutKind = "general"):
+        # 저장된 양식·출력 설정으로 가상 주문을 실제 프린터에 낸다(기존 앱 '테스트 출력'과 같음).
+        # 상품 양식 편집기에서는 편집한 상품 양식 1장만 낸다(상품 영수증 출력 설정과 무관하게 확인 가능).
+        if not print_lock.acquire(blocking=False):
+            return error_response("PRINT_BUSY", "테스트 출력 중이에요. 끝난 뒤 다시 시도하세요.", 409)
+        try:
+            settings = settings_store.load()
+            if kind == "product":
+                rendered = render_order_receipt(preview_sample_order(), settings, template_path=_layout_path(settings, "product"))
+                printer_service.print_image(image=rendered.image, printer_name=settings.printer_name or None, job_name="ProductReceipt_Test")
+            else:
+                print_test_receipt(settings, printer_service=printer_service)
+        except Exception as exc:
+            logger.warning("테스트 출력 실패", exc_info=True)
+            return error_response("PRINT_FAILED", f"테스트 출력에 실패했어요. 프린터 연결을 확인하세요. {exc}", 409)
+        finally:
+            print_lock.release()
+        return {"ok": True}
 
     def library_file(name: str) -> Path | None:
         clean = _UNSAFE_FILENAME.sub("_", name.strip())[:LIBRARY_NAME_MAX]

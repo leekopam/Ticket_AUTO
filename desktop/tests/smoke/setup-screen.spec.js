@@ -17,6 +17,8 @@ test('연결 화면이 서버·품질·휴대폰 영역을 보여 주고 위험 
     // 실제 HTTP 조회가 성공해야 채워지는 값(사전 요청·CORS 회귀 방지)
     await expect(page.locator('#device-count')).toHaveText(/^연결 \d+ \/ 등록 \d+$/);
     await expect(page.locator('#device-list')).toHaveAttribute('data-empty', /휴대폰/);
+    // 인터넷 품질은 누르지 않아도 자동으로 갱신된다(서버가 꺼져 있으면 자동 측정을 쉰다)
+    await expect(page.locator('[data-network-status]')).toHaveText('일시중지', { timeout: 10000 });
 
     // 전체 차단: 기기가 있으면 확인 창이 떠야 하고, 취소하면 아무것도 바뀌지 않는다. 없으면 안내만 한다.
     await page.locator('.net-options summary').click();

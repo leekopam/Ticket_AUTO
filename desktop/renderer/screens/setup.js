@@ -108,9 +108,12 @@ export function mount(root, { api, store }) {
     issueButton.disabled = false;
   }
 
-  async function measureQuality() {
+  // 자동 측정은 3초마다(기존 앱과 같음). 앞 측정이 끝나기 전에는 겹쳐 재지 않고, 자동일 때는 '확인 중'으로 깜박이지 않는다.
+  async function measureQuality({ auto = false } = {}) {
+    if (view.measuring) return;
+    view.measuring = true;
     checkButton.disabled = true;
-    qualityStatus.textContent = '확인 중';
+    if (!auto) qualityStatus.textContent = '확인 중';
     try {
       const q = await api.post('/setup/internet-quality');
       qualityStatus.textContent = q.title;
@@ -124,8 +127,21 @@ export function mount(root, { api, store }) {
       qualityStatus.textContent = '측정 실패';
       qualityHint.textContent = error.message;
     } finally {
+      view.measuring = false;
       checkButton.disabled = false;
     }
+  }
+
+  // 휴대폰 서버가 꺼져 있으면 현장 연결과 무관하므로 자동 측정을 쉰다(수동 '다시 확인'은 가능).
+  function autoMeasureQuality() {
+    if (!view.state) return;
+    if (!view.state.server.running) {
+      if (!view.qualityPaused) { qualityStatus.textContent = '일시중지'; qualityStatus.className = 'network-status'; }
+      view.qualityPaused = true;
+      return;
+    }
+    view.qualityPaused = false;
+    measureQuality({ auto: true });
   }
 
   function deviceEntry(device) {
@@ -213,6 +229,7 @@ export function mount(root, { api, store }) {
 
   // 이름 입력 중이거나 확인 창이 열려 있으면 이번 갱신을 건너뛰어 입력을 보존한다.
   const timer = setInterval(() => {
+    autoMeasureQuality();
     if (view.paused) return;
     const editing = deviceList.contains(document.activeElement) && document.activeElement.matches('input');
     if (editing || document.querySelector('dialog[open]')) { drawRefreshLabel('입력 중이라 이번 갱신을 건너뜀'); return; }

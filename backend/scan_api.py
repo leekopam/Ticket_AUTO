@@ -49,6 +49,8 @@ def order_result(order: Order, ticket_names: list[str]) -> dict:
         "phone": order.phone,
         "seat": order.seat or "",
         "received": order.is_received,
+        # 이미 받은 주문을 다시 찍었을 때 언제 받았는지 보여 준다(새로 받는 주문은 기록 전이라 빈 값).
+        "received_at": order.received_at or "",
         "ticket_items": tickets,
         "goods_items": general,
     }

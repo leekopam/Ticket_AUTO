@@ -156,6 +156,12 @@ class ScanApiTest(unittest.TestCase):
         order = Order(order_number="O-1", name="가", phone="", seat="", goods=["입장권 x1", "키링 x2"])
         self.assertEqual(order_result(order, ["입장권"])["ticket_items"], ["입장권 x1"])
 
+    def test_order_result_includes_previous_receipt_time(self) -> None:
+        # 이미 받은 주문을 다시 찍었을 때 화면에 수령 시각을 보여 준다
+        order = Order(order_number="O-2", name="나", phone="", seat="", goods=[], received_at="2026-11-29 10:00:00")
+        self.assertEqual(order_result(order, [])["received_at"], "2026-11-29 10:00:00")
+        self.assertEqual(order_result(Order(order_number="O-3", name="다", phone="", seat="", goods=[]), [])["received_at"], "")
+
 
 if __name__ == "__main__":
     unittest.main()
