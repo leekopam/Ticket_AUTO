@@ -51,3 +51,7 @@
 - [ServiceNow label value inline](https://horizon.servicenow.com/components/now-label-value-inline), [Innovaccer key value pair](https://design.innovaccer.com/components/keyValuePair/usage/), [Singapore Design System description list](https://designsystem.tech.gov.sg/components/description-list)
 - [PatternFly truncation](https://www.patternfly.org/ux-writing/truncation), [SAP Fiori wrapping and truncating](https://www.sap.com/design-system/fiori-design-web/v1-151/foundations/writing-and-wording/ux-writing/wrapping-and-truncating-text), [Vend: never truncate in UI](https://medium.com/we-build-vend/why-you-should-never-truncate-in-ui-2823cca61d5a)
 - [Shopify POS inventory management](https://help.shopify.com/en/manual/sell-in-person/shopify-pos/inventory-management)
+
+## 결정 (2026-11-29)
+- 시안에서 A안(한 줄 칸, 칸 40px·접힌 높이 88px)과 C안(선 없는 표형, 36px·72px)을 나란히 비교한 뒤 사용자가 **A안**을 선택했다.
+- 확인된 한계: 끝부분만 다른 긴 이름은 접힌 상태에서 구분되지 않고, 펼치면 구분된다.
