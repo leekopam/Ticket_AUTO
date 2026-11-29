@@ -150,12 +150,21 @@ def create_receipt_router(
         doc, error = await read_layout_body(request)
         if error:
             return error
+        # 편집기가 저장 전 출력 설정(로고·QR 표시, 여백, 행사명, 용지 폭)을 output_settings로 함께 보내면
+        # 저장된 설정 위에 덮어서 그린다(설정 파일은 바꾸지 않음).
+        settings = settings_store.load()
+        try:
+            overrides = OutputSettingsBody.model_validate(json.loads(await request.body()).get("output_settings") or {})
+        except (ValueError, AttributeError) as exc:
+            return error_response("INVALID_SETTINGS", f"출력 설정 값이 올바르지 않아요. {exc}", 422)
+        for name, value in overrides.model_dump(exclude_none=True).items():
+            setattr(settings, name, value)
         # 저장 전 배치도 실제 렌더러로 보이도록 임시 파일에 써서 그린다.
         with tempfile.TemporaryDirectory() as tmp:
             temp_path = str(Path(tmp) / f"{kind}.json")
             canvas_store.save_layout(temp_path, doc)
             try:
-                images = render_receipt_preview_base64(preview_sample_order(), settings_store.load(), template_path=temp_path)
+                images = render_receipt_preview_base64(preview_sample_order(), settings, template_path=temp_path)
             except Exception as exc:
                 logger.warning("영수증 미리보기 실패", exc_info=True)
                 return error_response("PREVIEW_FAILED", f"미리보기를 만들지 못했어요. {exc}", 409)

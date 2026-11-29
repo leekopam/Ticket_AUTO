@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+from unittest import mock
 import tempfile
 import unittest
 from pathlib import Path
@@ -93,6 +94,17 @@ class ReceiptApiTest(unittest.TestCase):
         response = self.client.put("/local/v1/receipt/layout", headers=HEADERS, content=b'{"version":1}')
         self.assertEqual(response.json()["error"]["code"], "INVALID_LAYOUT")
         self.assertFalse((self.root / "general.json").exists())
+
+    def test_preview_applies_unsaved_output_settings_without_saving(self) -> None:
+        body = {**create_default_document().to_dict(), "output_settings": {"margin_top": 80, "show_logo": False}}
+        with mock.patch("backend.receipt_api.render_receipt_preview_base64", return_value=[("영수증", "png")]) as render:
+            response = self.client.post("/local/v1/receipt/preview", headers=HEADERS, content=json.dumps(body))
+        self.assertEqual(response.status_code, 200, response.text)
+        used = render.call_args.args[1]
+        self.assertEqual((used.margin_top, used.show_logo), (80, False))
+        self.assertNotEqual(self.settings_store.load().margin_top, 80)
+        bad = {**create_default_document().to_dict(), "output_settings": {"margin_top": -5}}
+        self.assertEqual(self.client.post("/local/v1/receipt/preview", headers=HEADERS, content=json.dumps(bad)).status_code, 422)
 
     def test_output_settings_change_only_sent_fields(self) -> None:
         response = self.client.put("/local/v1/receipt/settings", headers=HEADERS,

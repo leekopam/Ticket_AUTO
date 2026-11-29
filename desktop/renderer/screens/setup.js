@@ -118,7 +118,9 @@ export function mount(root, { api, store }) {
       const q = await api.post('/setup/internet-quality');
       qualityStatus.textContent = q.title;
       qualityStatus.className = `network-status ${QUALITY_STATUS_CLASS[q.status] || ''}`;
-      qualityHint.textContent = `${q.hint} · ${q.measured_at} 측정`;
+      // 일부 측정 경로만 응답이 없으면 그 경로를 적는다(방화벽 원인 좁히기용, 기존 앱과 같음)
+      const failed = q.failed_endpoints?.length ? ` · 응답 없음: ${q.failed_endpoints.join(', ')}` : '';
+      qualityHint.textContent = `${q.hint} · ${q.measured_at} 측정${failed}`;
       latency.textContent = q.latency_ms == null ? '—' : `${q.latency_ms} ms`;
       jitter.textContent = q.jitter_ms == null ? '—' : `${q.jitter_ms} ms`;
       loss.textContent = q.loss_pct == null ? '—' : `${q.loss_pct} %`;
@@ -211,7 +213,10 @@ export function mount(root, { api, store }) {
     serverState.classList.toggle('is-online', s.server.running);
     serverAddress.textContent = s.server.address;
     serverToggle.textContent = s.server.running ? '서버 중지' : '서버 시작';
-    deviceCount.textContent = `연결 ${s.counts.online} / 등록 ${s.devices.length}`;
+    // 있는 상태만 덧붙인다(기존 앱의 연결·끊김·승인 대기·차단 요약)
+    const extra = [['끊김', s.counts.offline], ['승인 대기', s.counts.pending], ['차단', s.counts.blocked]]
+      .filter(([, n]) => n > 0).map(([label, n]) => ` · ${label} ${n}`).join('');
+    deviceCount.textContent = `연결 ${s.counts.online} / 등록 ${s.devices.length}${extra}`;
     issueButton.textContent = s.pairing_qr ? '연결 QR 재발급' : '휴대폰 연결 QR 발급';
     pairTicket.hidden = !s.pairing_qr;
     if (s.pairing_qr) {

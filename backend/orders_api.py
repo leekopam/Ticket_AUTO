@@ -76,6 +76,7 @@ def create_orders_router(
         ticket_names = settings_provider().ticket_product_names or []
 
         rows = []
+        sort_keys: list[str] = []
         for order in orders:
             hidden_by_filter = (filter == "pending" and order.is_received) or (filter == "received" and not order.is_received)
             if hidden_by_filter:
@@ -87,6 +88,7 @@ def create_orders_router(
             if not _matches(order, general, tickets, device_text, q):
                 continue
             time_key = work_log_time_key(order, ops_index) if order.is_received else ""
+            sort_keys.append(time_key)
             rows.append({
                 "order_number": order.order_number,
                 "name": order.name,
@@ -98,6 +100,9 @@ def create_orders_router(
                 "ticket_items": tickets,
                 "goods_items": general,
             })
+        if filter == "received":
+            # 수령 완료 목록은 방금 처리한 주문이 맨 위(기존 작업 기록 화면과 같음). 나머지는 명단 순서.
+            rows = [row for _key, row in sorted(zip(sort_keys, rows), key=lambda pair: pair[0], reverse=True)]
         received = sum(1 for order in orders if order.is_received)
         return {
             "total": len(orders),

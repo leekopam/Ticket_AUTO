@@ -67,6 +67,12 @@ class OrdersApiTest(unittest.TestCase):
         self.assertEqual((first["device_text"], first["time_text"]), ("PC", "11-28 12:00:00"))
         self.assertEqual(data["orders"][1]["device_text"], "")
 
+    def test_received_filter_lists_latest_processed_first(self) -> None:
+        self.excel.mark_order_received("ORDER-002", "2026-11-29 09:00:00")
+        self.excel.mark_order_received("ORDER-001", "2026-11-28 12:00:00")
+        rows = self.get(filter="received")["orders"]
+        self.assertEqual([row["order_number"] for row in rows], ["ORDER-002", "ORDER-001"])
+
     def test_goods_remaining_counts_whole_event_regardless_of_filter(self) -> None:
         # 입장권 제외, 미수령 주문의 상품만 남은 수량으로 센다(검색·필터와 무관)
         self.excel.mark_order_received("ORDER-001", "")

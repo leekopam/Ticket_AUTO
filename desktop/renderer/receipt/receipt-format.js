@@ -27,14 +27,18 @@
   async function read(doc,settings) {
     if(!object(doc)||doc.version!==1||!object(doc.meta)||!Array.isArray(doc.elements))fail('지원하는 앱 양식은 version 1 / meta / elements가 있는 JSON입니다.');
     const m=doc.meta,w=m.paper_width==='58'?384:576;
-    if(!['58','80'].includes(m.paper_width)||!string(m.name,100)||!number(m.canvas_width_px,1,2000)||!number(m.canvas_height_px,120,2400)||m.canvas_width_px!==w||doc.elements.length>30)fail('양식의 용지 폭·높이·요소 수를 확인해주세요. 58/80mm, 높이120~2400px, 최대30개를 지원해요.');
+    // 기존 앱은 요소에 맞춰 캔버스 높이를 늘렸다. 저장된 높이보다 아래에 있는 요소가 있으면 높이를 늘려 읽고,
+    // 폭을 넘는 요소는 편집기가 용지 안으로 맞춘다(읽기 실패로 기본 배치를 띄워 기존 양식을 덮어쓰지 않게).
+    const bottom=Math.max(0,...doc.elements.filter(object).map(e=>(Number(e.y)||0)+(Number(e.h)||0)));
+    const height=Math.max(120,Number.isFinite(m.canvas_height_px)?m.canvas_height_px:900,bottom);
+    if(!['58','80'].includes(m.paper_width)||!string(m.name,100)||height>2400||doc.elements.length>100)fail('양식의 용지 폭·높이·요소 수를 확인해주세요. 58/80mm, 높이 2400px 이하, 최대 100개를 지원해요.');
     const preview=doc.ticket_preview;
     if(preview!==undefined&&(!object(preview)||preview.version!==1))fail('지원하지 않는 시안 설정 버전입니다.');
     const ids=new Set(),items=[];
     for(const e of doc.elements) {
       if(!object(e)||!string(e.id,100)||!e.id||ids.has(e.id)||!['text','divider','image','qr'].includes(e.type)||!['left','center','right'].includes(e.align??'left'))fail('요소 종류·ID·정렬을 확인해주세요.');
       ids.add(e.id);
-      if(!['x','y'].every(k=>number(e[k],0,2400))||!['w','h'].every(k=>number(e[k],1,2400))||e.x+e.w>w||e.y+e.h>m.canvas_height_px)fail('용지 밖에 있는 요소가 있어요. 원본 양식에서 위치·크기를 확인해주세요.');
+      if(!['x','y'].every(k=>number(e[k],0,2400))||!['w','h'].every(k=>number(e[k],1,2400)))fail('요소 위치·크기 값이 올바르지 않아요. 원본 양식을 확인해주세요.');
       if(!number(e.font_size??22,8,128)||typeof(e.visible??true)!=='boolean'||typeof(e.bold??false)!=='boolean'||typeof(e.preserve_ratio??true)!=='boolean'||!fonts.includes(e.font_family??'malgun')||!['solid','dashed','dotted'].includes(e.line_style??'solid')||!number(e.line_thickness??1,1,8)||!number(e.box_size??4,1,64))fail('요소의 글꼴·크기·표시·구분선 설정을 지원하지 않아요.');
       const tag=e.visibility_tag??'';
       if(!string(tag,100)||tag&&!tags.includes(tag)||!['text_template','data_template'].every(k=>string(e[k]??'',512)))fail('조건 필드 또는 문구 길이를 확인해주세요.');
@@ -48,7 +52,7 @@
       }
       items.push(item);
     }
-    return {name:m.name,width:Number(m.paper_width),height:m.canvas_height_px,settings:{...settings,...(object(preview?.settings)?preview.settings:{}),autoPrint:settings.autoPrint},items};
+    return {name:m.name,width:Number(m.paper_width),height,settings:{...settings,...(object(preview?.settings)?preview.settings:{}),autoPrint:settings.autoPrint},items};
   }
   async function write(model) {
     const elements=[],width=model.width===58?384:576,height=Math.round(model.height);

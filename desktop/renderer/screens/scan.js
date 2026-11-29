@@ -118,7 +118,7 @@ export function mount(root, { api, store }) {
     stopButton.disabled = state.runtime.state === 'STOPPING';
     chooseButton.disabled = view.running;
     cameraSelect.disabled = state.runtime.state === 'STARTING' || state.runtime.state === 'STOPPING';
-    cameraStatus.textContent = view.running ? (state.runtime.state === 'RUNNING' ? '다음 QR 대기' : runtimeLabel(state.runtime.state)) : '중지됨';
+    cameraStatus.textContent = cameraText(state);
     // 로그인 대기·오류는 사유를 늘 보이고, 그 상태가 끝나면 지운다. 스캔별 실패 사유는 판정(drawOutcome)이 채운다.
     if (PROBLEM_STATES.has(state.runtime.state)) {
       statusNote.textContent = state.runtime.message || '';
@@ -128,6 +128,11 @@ export function mount(root, { api, store }) {
       view.noteFromRuntime = false;
     }
     document.body.dataset.stage = view.outcomeStage || (state.runtime.state === 'ERROR' ? 'print-error' : view.lastResult ? 'processing' : 'idle');
+  }
+
+  function cameraText(state) {
+    if (!view.running) return '중지됨';
+    return state.runtime.state === 'RUNNING' ? '다음 QR 대기' : runtimeLabel(state.runtime.state);
   }
 
   // 주문을 인식하면 판정이 올 때까지 '처리 중'으로 둔다(이미 수령된 주문도 정상처럼 보이지 않게).
@@ -206,7 +211,11 @@ export function mount(root, { api, store }) {
     received.textContent = String(s.roster.received);
     pending.textContent = String(s.roster.pending);
     focusMode.value = s.focus.mode;
-    focusValue.disabled = s.focus.mode !== 'manual';
+    // 카메라가 알려 준 초점 범위를 쓰고, 수동 초점을 지원하지 않으면 슬라이더를 잠근다(기존 앱과 같음).
+    if (Number.isFinite(s.focus.min)) focusValue.min = String(s.focus.min);
+    if (Number.isFinite(s.focus.max)) focusValue.max = String(s.focus.max);
+    view.manualFocusUnsupported = s.focus.manual_supported === false;
+    focusValue.disabled = s.focus.mode !== 'manual' || view.manualFocusUnsupported;
     if (s.focus.value != null) { focusValue.value = String(s.focus.value); focusOutput.textContent = String(Math.round(s.focus.value)); }
     if (s.focus.manual_supported === false) fieldStatus.textContent = '수동 초점 미지원';
     // 마지막 결과·최근 목록은 화면을 처음 열 때만 서버 값으로 채운다.
@@ -268,7 +277,7 @@ export function mount(root, { api, store }) {
   }
 
   cameraSelect.addEventListener('change', () => act(() => api.post('/scan/camera', { index: Number(cameraSelect.value) }), fieldStatus));
-  focusMode.addEventListener('change', () => { focusValue.disabled = focusMode.value !== 'manual'; saveFocus(); });
+  focusMode.addEventListener('change', () => { focusValue.disabled = focusMode.value !== 'manual' || view.manualFocusUnsupported; saveFocus(); });
   focusValue.addEventListener('input', () => { focusOutput.textContent = focusValue.value; });
   focusValue.addEventListener('change', saveFocus);
   async function saveFocus() {
@@ -329,7 +338,8 @@ export function mount(root, { api, store }) {
       loadSound();
     }
     if (area === 'settingsChanged') loadSound();
-    if (area === 'cameraStatus') cameraStatus.textContent = state.cameraStatus.message || cameraStatus.textContent;
+    // 재연결이 끝나 빈 메시지가 오면 운영 상태 문구로 돌아간다('재연결 중'이 남지 않게).
+    if (area === 'cameraStatus') cameraStatus.textContent = state.cameraStatus.message || cameraText(state);
     if (area === 'ordersChanged') load();
   });
   drawRuntime(store.get());
