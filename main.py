@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
 
-from openpyxl import load_workbook
 
 from models.order_model import NEEDS_CHECK_STATUS, Order
 from models.receipt_settings_model import ReceiptSettings
@@ -400,6 +399,7 @@ class Application:
         self._scan_order_cancelled = False
         self._scan_order_unpaid = False
         self._scan_uncertain = False
+        self._scan_print_failed = False
 
     def _mark_scan_uncertain(self, order_number: str) -> None:
         """위치폼 처리 여부를 모르는 실패 — 명단에 '확인필요'를 남겨 PC 확정 전까지 재처리를 막는다(PRD F24·F28)."""
@@ -431,6 +431,7 @@ class Application:
             "order_id": order.order_number if order else self._scan_order_missing,
             "name": order.name if order else "",
             "message": self._last_status_message,
+            "print_failed": self._scan_print_failed,
         }
 
     def _emit_result(self, result: dict[str, str]) -> None:
@@ -711,6 +712,8 @@ class Application:
                         "state": PHONE_STATE[judged["outcome"]],
                         "order_id": judged["order_id"] if self._last_scan_order else "",
                         "message": judged["message"],
+                        # 처리는 됐고 영수증만 못 뽑은 경우 — 휴대폰이 '처리'와 함께 사유를 보인다(PRD F35)
+                        "print_failed": judged["print_failed"],
                     }
                     self._emit_result(judged)
                 except Exception:
@@ -977,8 +980,6 @@ class Application:
             self._enter_error(f"수령확인 저장 실패: 엑셀 파일 권한/잠금을 확인해주세요. (파일: {data_path})")
             return
 
-        # 표시용 진행상태 fallback과 분리해 앱 소유 주문상태 원본을 보존함
-        previous_status = self._read_raw_order_status(order)
         try:
             status_saved = self._excel_service.mark_order_status(order.order_number, "거래종료")
         except Exception as exc:
@@ -996,6 +997,7 @@ class Application:
         self._play_scan_success_sound(order, increment_count=True, persist_count=False)
 
         qr_auto_print_enabled = True
+        print_error = ""
         try:
             # 설정 화면에서 변경된 최신 여백/템플릿 반영
             try:
@@ -1006,20 +1008,10 @@ class Application:
             if qr_auto_print_enabled:
                 print_order_receipt(order, self._receipt_settings)
         except Exception as exc:
-            rollback_ok = self._order_viewmodel.rollback_current_order_received(previous_received)
-            if previous_status is not None:
-                try:
-                    self._excel_service.mark_order_status(order.order_number, previous_status)
-                except Exception:
-                    pass
-            if rollback_ok:
-                self._enter_error(f"영수증 출력 실패로 수령확인을 원복했습니다: {exc}")
-            else:
-                self._enter_error(
-                    "영수증 출력 실패 및 수령확인 원복 실패 "
-                    f"(수동 조치 필요, 주문번호={order.order_number}): {exc}"
-                )
-            return
+            # PRD F20: 위치폼 수령·기록 저장이 끝났으면 출력만 실패해도 수령 상태·집계를 유지한다(재출력은 주문 검색에서)
+            logger.warning("영수증 출력 실패 order=%s", order.order_number, exc_info=True)
+            print_error = str(exc) or exc.__class__.__name__
+            self._scan_print_failed = True
 
         try:
             processing_time_writer = getattr(self._excel_service, "mark_order_processing_time", None)
@@ -1033,38 +1025,12 @@ class Application:
             return
 
         self._commit_scan_success_count()
-        if qr_auto_print_enabled:
+        if print_error:
+            self._enter_ready(f"수령 완료 · 영수증 출력 실패: {print_error} (주문 검색에서 재출력)")
+        elif qr_auto_print_enabled:
             self._enter_ready("수령 완료 및 영수증 출력 완료")
         else:
             self._enter_ready("수령 완료 (QR 영수증 자동 출력 꺼짐)")
-
-    def _read_raw_order_status(self, order: Order) -> str | None:
-        """앱 소유 주문상태 컬럼의 원본 값을 반환한다."""
-        file_path = getattr(self._excel_service, "_file_path", None)
-        if not file_path:
-            return None
-
-        workbook = None
-        try:
-            workbook = load_workbook(file_path, read_only=True, data_only=True)
-            worksheet = workbook.active
-            headers = {
-                str(cell.value or "").strip().replace(" ", ""): index
-                for index, cell in enumerate(worksheet[1], start=1)
-            }
-            order_column = headers.get("주문번호")
-            status_column = headers.get("주문상태")
-            if not order_column or not status_column:
-                return ""
-            for row in worksheet.iter_rows(min_row=2, values_only=True):
-                if str(row[order_column - 1] or "").strip().upper() == order.order_number.upper():
-                    return str(row[status_column - 1] or "").strip()
-        except Exception:
-            logger.warning("주문상태 원본 조회 실패 order=%s", order.order_number, exc_info=True)
-        finally:
-            if workbook is not None:
-                workbook.close()
-        return None
 
     def _recover_missing_order_number(
         self,

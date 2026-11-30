@@ -246,32 +246,32 @@ class S03ReceiptClickRetryTest(unittest.TestCase):
             self.assertEqual(len(printer.jobs), 0)
 
 
-class S04PrintFailureRollbackTest(unittest.TestCase):
-    """S04: 영수증 출력 실패 시 수령확인·주문상태 롤백 후 재스캔 재처리."""
+class S04PrintFailureKeepsReceiptTest(unittest.TestCase):
+    """S04: 영수증 출력만 실패하면 수령 상태를 유지하고, 다시 스캔하면 중복으로 본다(PRD F20)."""
 
-    def test_print_failure_rolls_back_and_rescan_recovers(self) -> None:
+    def test_print_failure_keeps_receipt_and_rescan_is_duplicate(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             data_path = Path(temp_dir) / "test_orders.xlsx"
             create_test_workbook(data_path)
             app, browser, scanner, sound = _build_app(data_path)
             printer = FakePrinterBackend(failure=RuntimeError("가상 프린터 실패"))
 
-            # 출력 실패 → 수령확인·주문상태 원복 (QR §4-1)
+            # 출력 실패 → 수령 상태·주문상태 유지, 사유만 알린다
             with patch(
                 "services.receipt_print_pipeline.WindowsPrinterService",
                 return_value=printer,
             ):
                 app._process_qr(TEST_QR_URL, allow_auth_retry=False)
 
-            self.assertEqual(app._state, app_main.AppState.ERROR)
-            self.assertIn("원복", scanner.status_message)
-            failed_order = ExcelService(str(data_path)).find_order(TEST_ORDER_NUMBER)
-            self.assertFalse(failed_order.is_received)
-            self.assertEqual(failed_order.order_status, "거래중")
-            self.assertEqual(sound.success_count, 0)
+            self.assertEqual(app._state, app_main.AppState.READY)
+            self.assertIn("영수증 출력 실패", scanner.status_message)
+            kept_order = ExcelService(str(data_path)).find_order(TEST_ORDER_NUMBER)
+            self.assertTrue(kept_order.is_received)
+            self.assertEqual(kept_order.order_status, "거래종료")
+            self.assertEqual(sound.success_count, 1)
             self.assertEqual(len(printer.jobs), 1)
 
-            # 롤백 후 재스캔 → 정상 재처리 (QR §4-2)
+            # 같은 QR 재스캔 → 이미 수령된 주문으로 처리하고 다시 출력하지 않는다(재출력은 주문 검색에서)
             printer.failure = None
             with patch(
                 "services.receipt_print_pipeline.WindowsPrinterService",
@@ -280,12 +280,8 @@ class S04PrintFailureRollbackTest(unittest.TestCase):
                 app._process_qr(TEST_QR_URL, allow_auth_retry=False)
 
             self.assertEqual(app._state, app_main.AppState.READY)
-            self.assertEqual(scanner.status_message, "수령 완료 및 영수증 출력 완료")
-            recovered_order = ExcelService(str(data_path)).find_order(TEST_ORDER_NUMBER)
-            self.assertTrue(recovered_order.is_received)
-            self.assertEqual(recovered_order.order_status, "거래종료")
-            self.assertEqual(sound.success_count, 1)
-            self.assertEqual(len(printer.jobs), 2)
+            self.assertIn("이미 수령완료", scanner.status_message)
+            self.assertEqual(len(printer.jobs), 1)
 
 
 class S05SessionTimeoutRecoveryTest(unittest.TestCase):

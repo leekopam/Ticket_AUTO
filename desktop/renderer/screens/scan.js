@@ -177,7 +177,9 @@ export function mount(root, { api, store }) {
     // 미처리 사유. 확인 필요·실패는 백엔드가 보낸 구체적인 원인을 덧붙인다(예: 브라우저 응답 지연).
     // 큰 제목이 이미 사유(예: '명단에 없는 주문')면 같은 글자를 반복하지 않는다.
     const detail = REASON_OUTCOMES.has(outcome.outcome) && outcome.message ? outcome.message : '';
-    const note = [reason && reason !== shownName ? reason : '', detail].filter(Boolean).join(' · ');
+    // 처리는 됐고 영수증만 못 뽑은 경우(PRD F20·F35): '처리' 배지에 사유를 붙이고 재출력 위치를 알린다
+    const printNote = outcome.print_failed ? '영수증 출력 실패 · 주문 검색에서 재출력' : '';
+    const note = [reason && reason !== shownName ? reason : '', detail, printNote].filter(Boolean).join(' · ');
     if (note) {
       statusNote.textContent = note;
       view.noteFromRuntime = false;
