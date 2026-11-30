@@ -6,7 +6,6 @@ const REFRESH_MS = 3000; // 승인 요청은 휴대폰 API로 들어와 알림�
 const FILTERS = [['all', '전체'], ['online', '연결됨'], ['offline', '연결 끊김'], ['revoked', '차단됨']];
 const QUALITY_REFRESH_MS = 1000; // 인터넷 품질은 변화를 바로 보도록 1초마다 잰다(앞 측정이 끝나야 다음 측정)
 const QUALITY_STATUS_CLASS = { good: 'is-online', warn: 'is-warning', poor: 'is-danger', unreachable: 'is-danger' };
-const DEVICE_STATUS_CLASS = { online: 'is-online', revoked: 'is-danger' };
 
 let cleanup = [];
 
@@ -161,10 +160,11 @@ export function mount(root, { api, store }) {
     const sameName = device.reported_name === '-' || device.reported_name === device.display_name;
 
     const info = el('div', { className: 'device-info' },
-      el('div', { className: 'device-name' }, el('strong', {}, device.display_name), sameName ? null : el('span', { className: 'info' }, device.reported_name)),
-      el('div', { className: 'device-badges' },
-        el('span', { className: `network-status ${DEVICE_STATUS_CLASS[device.status_key] || ''}` }, device.status_text),
-        quality),
+      // 연결 상태는 문구 대신 이름 왼쪽 색 점으로 보여 준다(글자는 툴팁·카드 aria-label로 남긴다)
+      el('div', { className: 'device-name' },
+        el('span', { className: 'device-dot', title: device.status_text, 'aria-hidden': 'true' }),
+        el('strong', {}, device.display_name), sameName ? null : el('span', { className: 'info' }, device.reported_name)),
+      quality ? el('div', { className: 'device-badges' }, quality) : null,
       el('p', { className: 'info' }, `마지막 활동 ${device.last_activity_text} · ${device.processed_text}`));
 
     const actions = el('div', { className: 'device-actions' },

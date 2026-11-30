@@ -22,3 +22,8 @@ body.platform-mobile[data-mobile-theme=dark]{color-scheme:dark;--c-bg:#19212a;--
 .device-rename, .device-card .device-history { grid-column:1/-1; }
 .device-rename .input { flex:0 1 240px; }
 @media (max-width:760px) { .device-card { grid-template-columns:minmax(0,1fr); } .device-actions { justify-content:flex-start; } }
+/* 기기 연결 상태 색 점: 연결됨 초록, 끊김 회색, 차단 빨강 */
+.device-name { align-items:center; }
+.device-dot { flex:none; width:10px; height:10px; border-radius:50%; background:var(--c-text-3); }
+.device-card[data-status=online] .device-dot { background:var(--c-success); }
+.device-card[data-status=revoked] .device-dot { background:var(--c-danger); }
