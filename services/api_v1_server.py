@@ -211,11 +211,18 @@ class ActionRegistry:
             else:
                 self._inflight_scans[qr_url] = request_id
         self.register(request_id, "", ACTION_SCAN_RECEIPT, device_id)
+        finished: dict[str, Any] | None = None
         with self._lock:
             record = self._records[request_id]
             record["qr_url"] = qr_url
             if primary is not None:
                 record["alias_of"] = primary
+                primary_record = self._records.get(primary)
+                if primary_record is not None and primary_record.get("state") in TERMINAL_STATES:
+                    finished = primary_record
+        if finished is not None:
+            # 귀속을 정한 뒤 이 기록이 생기기 전에 원 요청이 끝나 결과 공유를 놓쳤다 — 같은 결과로 바로 종결한다
+            self.transition(request_id, finished["state"], finished.get("result"))
         return primary
 
     def _persist_new(self, record: dict[str, Any]) -> None:

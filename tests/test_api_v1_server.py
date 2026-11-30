@@ -770,3 +770,22 @@ def test_unpaid_order_rejected_and_hidden_from_phone(tmp_path: Path):
     res = client.post("/v1/actions", json={"request_id": "r-wait", "order_id": "WAIT0001_AAAA0001",
                                            "action": "receipt", "dataset_generation": ""}, headers=_auth(token)).json()
     assert res["error"]["code"] == "ORDER_NOT_PAID"
+
+
+def test_alias_registered_while_primary_finishes_gets_primary_result(tmp_path: Path):
+    """같은 QR 귀속 요청이 등록되는 사이 원 요청이 끝나면, 귀속 요청이 '접수' 상태로 영영 남던 경합."""
+    data = tmp_path / "data.xlsx"
+    _make_orders_xlsx(data)
+    registry = ActionRegistry(ExcelService(str(data)))
+    qr_url = "https://witchform.com/qrcode_link.php?opaque=alias"
+    assert registry.register_scan("primary", qr_url, "d1") is None
+    original_register = registry.register
+
+    def register_after_primary_finishes(request_id, order_id, action, device_id):
+        if request_id == "alias":
+            registry.transition("primary", "succeeded", {"order_id": "AAAA1111_BBBB2222", "message": "수령 완료"})
+        original_register(request_id, order_id, action, device_id)
+
+    registry.register = register_after_primary_finishes
+    assert registry.register_scan("alias", qr_url, "d2") == "primary"
+    assert registry.get("alias")["state"] == "succeeded"
