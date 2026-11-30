@@ -34,7 +34,8 @@
       }
     ],
     "win": {
-      "target": "dir"
+      "target": "dir",
+      "icon": "build-resources/icon.ico"
     },
     "asar": true
   }
