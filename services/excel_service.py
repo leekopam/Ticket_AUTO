@@ -134,6 +134,11 @@ class ExcelService:
         self._snapshot_key: tuple[int, int] | None = None
         self._snapshot: _SheetSnapshot | None = None
 
+    @property
+    def roster_missing(self) -> bool:
+        """명단 파일을 아직 고르지 않았거나 지워져 없는 상태인지."""
+        return not os.path.exists(self._file_path)
+
     def search_orders(self, keyword: str = "") -> list[Order]:
         """주문번호/이름/연락처로 부분 일치 검색. 빈 키워드면 전체 반환(최대 200건)."""
         return self._search_orders(keyword, max_results=200)
