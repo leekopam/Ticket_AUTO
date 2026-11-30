@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 
 from openpyxl import load_workbook
 
-from models.order_model import Order
+from models.order_model import NEEDS_CHECK_STATUS, Order
 from project_paths import ensure_managed_data_file, resolve_project_path
 
 
@@ -31,6 +31,8 @@ ORDER_STATUS_HEADER = "주문상태"
 SOURCE_PROGRESS_STATUS_HEADER = "진행상태"
 PROCESSING_TIME_HEADER = "처리시간"
 META_SHEET = "_meta"
+# 앱이 주문상태 열에 쓰는 값 — 처리 기록 초기화·명단 교체 복원이 같은 기준을 쓴다
+APP_ORDER_STATUSES = frozenset({"거래종료", NEEDS_CHECK_STATUS})
 OPERATIONS_SHEET = "_operations"
 OPERATION_HEADERS = (
     "request_id",
@@ -111,6 +113,15 @@ class _OrderColumns:
             processing_time=self.text(row, self.processing_time),
             order_status=self.service._resolve_order_status(row, self.status, self.progress_status),
         )
+
+
+@dataclass(frozen=True)
+class EventRecords:
+    """명단 교체 때 새 파일로 옮기는 현재 행사 기록(PRD F03)."""
+
+    # 주문번호 → (수령확인, 처리시간, 앱 주문상태)
+    orders: dict[str, tuple[str, str, str]]
+    operations: list[dict[str, str]]
 
 
 def _synchronized(fn):
@@ -345,28 +356,35 @@ class ExcelService:
                     workbook.close()
         return False
 
-    def get_received_status_map(self) -> dict[str, str]:
-        """현재 파일에서 수령확인이 기록된 주문번호 → 타임스탬프 맵을 반환한다."""
+    def get_event_records(self) -> EventRecords:
+        """현재 행사 기록(수령확인·처리시간·앱 주문상태·작업 이력)을 모은다. 명단을 읽지 못하면 빈 기록."""
         try:
             snapshot = self._read_snapshot()
         except Exception:
-            return {}
-        order_col = self._find_col(snapshot.headers, ("주문번호",))
-        received_col = self._find_col(snapshot.headers, (RECEIPT_HEADER,))
-        if not order_col or not received_col:
-            return {}
-        result: dict[str, str] = {}
-        for row in snapshot.rows:
-            order_number = str(self._cell(row, order_col)).strip()
-            received = str(self._cell(row, received_col)).strip()
-            if order_number and received:
-                result[order_number] = received
-        return result
+            return EventRecords(orders={}, operations=[])
+        order_col, received_col, time_col, status_col = (
+            self._find_col(snapshot.headers, (name,))
+            for name in ("주문번호", RECEIPT_HEADER, PROCESSING_TIME_HEADER, ORDER_STATUS_HEADER)
+        )
+        orders: dict[str, tuple[str, str, str]] = {}
+        if order_col:
+            for row in snapshot.rows:
+                order_number = str(self._cell(row, order_col)).strip()
+                received = str(self._cell(row, received_col)).strip() if received_col else ""
+                processing_time = str(self._cell(row, time_col)).strip() if time_col else ""
+                status = str(self._cell(row, status_col)).strip() if status_col else ""
+                app_status = status if status in APP_ORDER_STATUSES else ""
+                if order_number and (received or processing_time or app_status):
+                    orders[order_number] = (received, processing_time, app_status)
+        return EventRecords(orders=orders, operations=self.list_operations(limit=0))
 
     @_synchronized
-    def bulk_restore_received_status(self, received_map: dict[str, str]) -> int:
-        """파일 교체 후 수령확인 상태를 일괄 복원한다. 반환값: 복원된 건수."""
-        if not received_map:
+    def restore_event_records(self, records: EventRecords) -> int:
+        """명단 교체 뒤 새 파일에 현재 행사 기록을 되살린다. 반환값: 기록을 되살린 주문 수.
+
+        새 명단에 없는 주문의 기록은 옮길 행이 없어 빠진다. 작업 이력은 다시 붙인다(처리 기기 표시·재시작 복원용).
+        """
+        if not records.orders and not records.operations:
             return 0
         for attempt in range(_WRITE_RETRY_COUNT):
             workbook = None
@@ -377,16 +395,37 @@ class ExcelService:
                 order_col = self._find_col(headers, ("주문번호",))
                 if not order_col:
                     return 0
-                receipt_col = self._find_col(headers, (RECEIPT_HEADER,))
-                if not receipt_col:
-                    receipt_col = ws.max_column + 1
-                    ws.cell(row=1, column=receipt_col, value=RECEIPT_HEADER)
+                for header in (RECEIPT_HEADER, ORDER_STATUS_HEADER, PROCESSING_TIME_HEADER):
+                    if not self._find_col(headers, (header,)):
+                        ws.cell(row=1, column=ws.max_column + 1, value=header)
+                        headers = self._read_headers(ws)
+                # 처리시간은 항상 마지막 열(mark_order_processing_time과 같은 규칙)
+                self._ensure_final_processing_time_column(ws)
+                headers = self._read_headers(ws)
+                columns = [self._find_col(headers, (name,)) for name in (RECEIPT_HEADER, PROCESSING_TIME_HEADER, ORDER_STATUS_HEADER)]
                 count = 0
                 for row_idx in range(2, ws.max_row + 1):
                     order_number = str(ws.cell(row=row_idx, column=order_col).value or "").strip()
-                    if order_number in received_map:
-                        ws.cell(row=row_idx, column=receipt_col, value=received_map[order_number])
-                        count += 1
+                    saved = records.orders.get(order_number)
+                    if not saved:
+                        continue
+                    for col, value in zip(columns, saved):
+                        if value:
+                            ws.cell(row=row_idx, column=col, value=value)
+                    count += 1
+                if records.operations:
+                    ops_ws = self._ensure_operations_sheet(workbook)
+                    op_columns = self._operation_columns(ops_ws)
+                    existing = {
+                        str(ops_ws.cell(row=r, column=op_columns["request_id"]).value or "")
+                        for r in range(2, ops_ws.max_row + 1)
+                    }
+                    for record in records.operations:
+                        if record.get("request_id") in existing:
+                            continue
+                        row_idx = ops_ws.max_row + 1
+                        for header, col_idx in op_columns.items():
+                            ops_ws.cell(row=row_idx, column=col_idx, value=str(record.get(header) or ""))
                 self._save_atomic(workbook)
                 return count
             except (PermissionError, OSError):
@@ -407,7 +446,7 @@ class ExcelService:
         - _operations 시트: 폰 처리 기록을 전부 삭제한다
         반환: {"receipts": 비워진 주문 수, "operations": 삭제된 작업 기록 수}
         """
-        app_statuses = {"거래종료", "확인필요"}
+        app_statuses = APP_ORDER_STATUSES
         for attempt in range(_WRITE_RETRY_COUNT):
             workbook = None
             try:
@@ -784,16 +823,9 @@ class ExcelService:
             try:
                 workbook = load_workbook(self._file_path)
                 ws = self._ensure_operations_sheet(workbook)
-                # 헤더명 기준으로 열을 맞춘다 — 스키마 확장 시 기존 파일과 어긋나지 않게
-                headers = self._read_headers(ws)
-                for header in OPERATION_HEADERS:
-                    if header not in headers:
-                        headers[header] = (max(headers.values()) if headers else 0) + 1
-                        ws.cell(row=1, column=headers[header], value=header)
                 row_idx = ws.max_row + 1
-                for header, col_idx in headers.items():
-                    if header in OPERATION_HEADERS:
-                        ws.cell(row=row_idx, column=col_idx, value=str(record.get(header) or ""))
+                for header, col_idx in self._operation_columns(ws).items():
+                    ws.cell(row=row_idx, column=col_idx, value=str(record.get(header) or ""))
                 self._save_atomic(workbook)
                 return True
             except (PermissionError, OSError):
@@ -905,6 +937,15 @@ class ExcelService:
         finally:
             if workbook is not None:
                 workbook.close()
+
+    def _operation_columns(self, ws) -> dict[str, int]:
+        """작업 이력 헤더 → 열 번호. 없는 헤더는 끝에 추가한다(스키마 확장 시 기존 파일과 어긋나지 않게)."""
+        headers = self._read_headers(ws)
+        for header in OPERATION_HEADERS:
+            if header not in headers:
+                headers[header] = (max(headers.values()) if headers else 0) + 1
+                ws.cell(row=1, column=headers[header], value=header)
+        return {header: col for header, col in headers.items() if header in OPERATION_HEADERS}
 
     def _ensure_operations_sheet(self, workbook):
         if OPERATIONS_SHEET in workbook.sheetnames:

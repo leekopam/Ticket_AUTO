@@ -99,14 +99,15 @@ class ExcelReceiptStateTest(unittest.TestCase):
             self.assertEqual(order.received_at, "")
             self.assertFalse(order.is_received)
 
-    def test_get_received_status_map_returns_empty_for_missing_workbook(self) -> None:
+    def test_get_event_records_returns_empty_for_missing_workbook(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             missing_path = Path(temp_dir) / "missing.xlsx"
             service = ExcelService(str(missing_path))
 
-            self.assertEqual(service.get_received_status_map(), {})
+            records = service.get_event_records()
+            self.assertEqual((records.orders, records.operations), ({}, []))
 
-    def test_get_received_status_map_includes_only_received_orders(self) -> None:
+    def test_get_event_records_includes_only_orders_with_records(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             file_path = Path(temp_dir) / "data.xlsx"
             wb = Workbook()
@@ -121,10 +122,10 @@ class ExcelReceiptStateTest(unittest.TestCase):
             service = ExcelService(str(file_path))
 
             self.assertEqual(
-                service.get_received_status_map(),
+                service.get_event_records().orders,
                 {
-                    "ORDER-001": "2026-02-23 09:00:00",
-                    "ORDER-003": "2026-02-23 11:00:00",
+                    "ORDER-001": ("2026-02-23 09:00:00", "", ""),
+                    "ORDER-003": ("2026-02-23 11:00:00", "", ""),
                 },
             )
 

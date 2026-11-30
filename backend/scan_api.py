@@ -202,11 +202,11 @@ def create_scan_router(
             except Exception as exc:
                 return error_response("UNREADABLE_ROSTER", f"명단 파일을 읽지 못했어요. {exc}", 422)
             current = excel_provider()
-            received_snapshot = current.get_received_status_map()  # 교체 전 처리 완료 상태 보존
+            event_records = current.get_event_records()  # 교체 전 현재 행사 기록(처리·확인필요·작업 이력) 보존
             copy_data_file_to_managed_location(source)
         excel = excel_provider()
         excel.ensure_app_columns()
-        restored = excel.bulk_restore_received_status(received_snapshot)
+        restored = excel.restore_event_records(event_records)
         publish(ORDERS_CHANGED, {})
         return {"ok": True, "restored": restored, "roster": roster_state()}
 
