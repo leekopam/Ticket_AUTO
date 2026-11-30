@@ -8,6 +8,10 @@ cd /d "%~dp0"
 powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\build\build_windows.ps1" -SpecPath "build_support\specs\ticket_backend.spec" %*
 if errorlevel 1 goto fail
 
+rem app icon (desktop\build-resources\icon.ico) is regenerated from Resources\images\magical_play_logo.png
+".venv\Scripts\python.exe" "scripts\build\make_app_icons.py"
+if errorlevel 1 goto fail
+
 cd /d "%~dp0desktop"
 if not exist node_modules (
     call npm ci
@@ -25,6 +29,8 @@ set "TICKET_AUTO_DATA_DIR=%~dp0desktop\dist\selfcheck-data"
 set "SELFCHECK_RESULT=%errorlevel%"
 set "TICKET_AUTO_DATA_DIR="
 if not "%SELFCHECK_RESULT%"=="0" goto fail
+rem Explorer keeps the old icon of an overwritten exe in memory; tell it to reload (failure is not fatal)
+powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\build\refresh_shell_icon.ps1" -Path "desktop\dist\win-unpacked\Ticket_AUTO.exe"
 echo [OK] PC build done: desktop\dist\win-unpacked\Ticket_AUTO.exe
 exit /b 0
 
