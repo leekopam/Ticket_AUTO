@@ -191,7 +191,7 @@ def run(exe: Path) -> int:
         try:
             report.check("백엔드 시작(READY)", backend.port > 0, f"port={backend.port}")
             scan_state = backend.local.get("/scan").json()
-            report.check("명단 인식(F01)", scan_state.get("roster", {}).get("total") == 3, scan_state.get("roster"))
+            report.check("명단 인식·취소 제외 건수(F01·F04)", scan_state.get("roster", {}).get("total") == 2, scan_state.get("roster"))
 
             debug = backend.local.put("/settings/debug", json={"offline_scan_mode": True}).json()
             report.check("오프라인 테스트 모드 켜기", debug.get("offline_scan_mode") is True, debug)
