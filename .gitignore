@@ -11,6 +11,7 @@ session.txt
 debug.log
 /dist/
 /build/
+/release/
 artifacts/
 /output.json
 /output_rows.json

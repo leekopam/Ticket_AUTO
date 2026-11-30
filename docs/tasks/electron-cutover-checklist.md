@@ -35,7 +35,7 @@ QR 인식~결과 표시 시간은 5번에서 처리 로그(`.runtime/app.log`) �
 
 ## 3. 교체·되돌리기
 
-- 설치본 만들기: 저장소 루트에서 `build_pc.bat` 실행(테스트 포함, 결과 `desktop/dist/win-unpacked/` 폴더 전체). 되돌리기용 Flet 실행 파일은 `build_pc_flet.bat`.
+- 설치본 만들기: 저장소 루트에서 `build_pc.bat` 실행(테스트 포함). 운영 PC로 옮길 것은 `release/Ticket_AUTO-Setup-<버전>.exe` 하나다. 실행하면 현재 사용자로 설치(관리자 권한 불필요, 기본 `%LOCALAPPDATA%\Programs\Ticket_AUTO`)하고 시작 메뉴·바탕화면 바로가기를 만든다. 재설치·삭제해도 데이터(`%APPDATA%\Ticket_AUTO`)는 남는다. `desktop/dist/win-unpacked/`는 중간 산출물(설치본 스모크용). 되돌리기용 Flet 실행 파일은 `build_pc_flet.bat`.
 - 교체: 리허설 14개 항목이 모두 통과한 뒤, 행사 2주 이내가 아닐 때 운영 PC의 실행 파일을 새 설치본으로 바꾼다. 휴대폰에는 새 APK(`build/app/outputs/flutter-apk/app-release.apk`)를 설치한다.
 - 데이터 위치(2026-11-30 변경): 설치본은 명단·처리 기록·기기 등록·인증서·설정·로그를 빌드 폴더 밖 `%APPDATA%\Ticket_AUTO`에 둔다. 재빌드·업데이트로 `win-unpacked`가 교체돼도 남는다. 시험은 `TICKET_AUTO_DATA_DIR`로 임시 폴더를 지정한다(설치본 스모크·빌드 자가 점검이 그렇게 함).
 - 데이터 이전: 기존 Flet 설치 폴더의 `.runtime/`, `Resources/data/data.xlsx`, `Resources/templates/`를 `%APPDATA%\Ticket_AUTO` 아래 같은 위치로 복사한다(같은 형식이라 변환 없음). 새 설치본은 자기 실행 파일 옆(`resources/backend/`)에 예전 데이터가 있을 때만 첫 실행에 자동 복사한다(덮어쓰기 없음, 원본 유지).
