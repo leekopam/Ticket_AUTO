@@ -315,6 +315,14 @@ def create_api_v1_app(
     registry = ActionRegistry(excel, device_name_resolver=_resolve_device_name)
     app = FastAPI(title="Ticket_AUTO LAN API", version="v1", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.paused = False
+
+    @app.exception_handler(FileNotFoundError)
+    async def roster_missing(request: Request, exc: FileNotFoundError):
+        # 명단 미선택은 서버 고장(500)이 아니라 PC에서 할 일이 남은 상태 — 휴대폰이 원인을 표시하게 한다
+        if not excel.roster_missing:
+            raise exc
+        return _error("rejected", "NO_ROSTER", "PC에 명단 파일이 없습니다. PC에서 명단 파일을 선택하세요.", status_code=409)
+
     scan_dispatch_lock = threading.Lock()
     scan_slots = threading.BoundedSemaphore(SCAN_IN_FLIGHT_MAX)
 

@@ -644,3 +644,15 @@ def test_scan_after_terminal_reruns_normally(tmp_path: Path):
             time.sleep(0.02)
         assert result["state"] == "already_processed"
     assert calls == [qr_url, qr_url]
+
+
+def test_missing_roster_returns_clear_error_instead_of_500(tmp_path: Path):
+    # 새로 설치한 PC에서 명단 파일을 아직 고르지 않으면 휴대폰이 500을 받아 '서버에 연결할 수 없습니다'로 보이던 회귀
+    pairing = PairingService(str(tmp_path / "devices.json"))
+    client = TestClient(create_api_v1_app(ExcelService(str(tmp_path / "missing.xlsx")), pairing))
+    token = _pair_device({"pairing": pairing, "client": client})
+    for path in ("/v1/orders", "/v1/work-log", "/v1/orders/search?q=홍"):
+        res = client.get(path, headers=_auth(token))
+        assert res.status_code == 409, path
+        assert res.json()["error"]["code"] == "NO_ROSTER", path
+        assert "명단" in res.json()["error"]["message"], path
