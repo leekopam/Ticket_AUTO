@@ -20,6 +20,7 @@ from services.device_presence import operator_label
 from services.excel_service import ExcelService
 from services.receipt_print_pipeline import print_order_receipt, render_receipt_preview_base64
 from viewmodels.order_rules import (
+    active_orders,
     build_ops_index,
     format_work_time,
     goods_counts,
@@ -67,7 +68,8 @@ def create_orders_router(
             # 새 설치 PC: 명단이 아직 없으면 오류 대신 빈 목록(화면이 명단 선택을 안내한다)
             return {"total": 0, "counts": {"received": 0, "pending": 0}, "orders": [], "goods_summary": []}
         excel = excel_provider()
-        orders = excel.search_orders_all("")
+        # 취소·환불 주문은 기본 운영 목록·건수·상품 집계에서 뺀다(PRD F04)
+        orders = active_orders(excel.search_orders_all(""))
         try:
             ops_index = build_ops_index(excel.list_operations())
         except Exception:

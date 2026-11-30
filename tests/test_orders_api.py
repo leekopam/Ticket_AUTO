@@ -67,6 +67,23 @@ class OrdersApiTest(unittest.TestCase):
         self.assertEqual((first["device_text"], first["time_text"]), ("PC", "11-28 12:00:00"))
         self.assertEqual(data["orders"][1]["device_text"], "")
 
+    def test_cancelled_and_refunded_orders_left_out_of_list_counts_and_goods(self) -> None:
+        # PRD F04·F05: 취소·환불 주문은 기본 운영 목록·건수·상품별 수량에 넣지 않는다
+        path = Path(self._tmp.name) / "status.xlsx"
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["주문번호", "주문자명", "주문자연락처", "주문상태", "[상품1] 일반 입장권", "[상품2] 키링"])
+        ws.append(["ORDER-001", "김하늘", "010-1111-2222", "결제완료", 1, 2])
+        ws.append(["ORDER-003", "이취소", "010-5555-6666", "주문취소", 1, 3])
+        ws.append(["ORDER-004", "최환불", "010-7777-8888", "환불완료", 1, 4])
+        wb.save(path)
+        wb.close()
+        self.excel = ExcelService(str(path))
+        data = self.get()
+        self.assertEqual([o["order_number"] for o in data["orders"]], ["ORDER-001"])
+        self.assertEqual((data["total"], data["counts"]), (1, {"received": 0, "pending": 1}))
+        self.assertEqual([(g["name"], g["remaining"], g["total"]) for g in data["goods_summary"]], [("키링", 2, 2)])
+
     def test_received_filter_lists_latest_processed_first(self) -> None:
         self.excel.mark_order_received("ORDER-002", "2026-11-29 09:00:00")
         self.excel.mark_order_received("ORDER-001", "2026-11-28 12:00:00")

@@ -470,6 +470,12 @@ class AppPrintFlowTest(unittest.TestCase):
             with self.subTest(raw_status=raw_status):
                 self._assert_cancelled_order_is_blocked(raw_status)
 
+    def test_refunded_order_status_blocks_before_order_detail_emit_and_success_side_effects(self) -> None:
+        # PRD F05: 환불완료도 취소처럼 수령 처리하지 않는다
+        for raw_status in ("환불완료", " 환불완료 "):
+            with self.subTest(raw_status=raw_status):
+                self._assert_cancelled_order_is_blocked(raw_status)
+
     def test_load_order_missing_reports_error_without_side_effects(self) -> None:
         order = Order(order_number="ORDER-001", name="홍길동", phone="010", seat="A-1", goods=[])
         order_vm = _FakeOrderViewModel(order=order, load_result=None)

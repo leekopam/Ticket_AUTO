@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+# 수령 대상에서 빼는 주문상태 낱말(PRD F05: 자동주문취소·주문취소·환불완료). 부분 일치라 같은 계열 표기도 막는다.
+CANCELLED_STATUS_KEYWORDS = ("취소", "환불")
+
 
 @dataclass
 class Order:
@@ -29,6 +32,17 @@ class Order:
         return bool(self.order_number and self.name)
 
     @property
+    def is_cancelled(self) -> bool:
+        """취소·환불된 주문인지 — 자동 수령·기본 목록·상품 집계에서 뺀다."""
+        status = self.order_status or ""
+        return any(keyword in status for keyword in CANCELLED_STATUS_KEYWORDS)
+
+    @property
     def is_received(self) -> bool:
         """수령 완료 여부를 반환한다."""
         return bool((self.received_at or "").strip())
+
+
+def active_orders(orders: list[Order] | None) -> list[Order]:
+    """기본 운영 목록·집계 대상 주문 — 취소·환불 주문을 뺀다(PRD F04)."""
+    return [order for order in orders or [] if not order.is_cancelled]

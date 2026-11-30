@@ -6,7 +6,7 @@ import re
 from typing import Mapping
 
 from models.order_goods import split_order_goods  # noqa: F401 - 화면 코드의 기존 import 경로 유지
-from models.order_model import Order
+from models.order_model import Order, active_orders
 
 
 def ops_record_order_id(record: Mapping[str, str]) -> str:
@@ -41,7 +41,7 @@ def goods_counts(orders: list[Order], ticket_names: list[str] | set[str]) -> lis
     """
     totals: dict[str, int] = {}
     received: dict[str, int] = {}
-    for order in orders or []:
+    for order in active_orders(orders):
         general_goods, _ticket_goods = split_order_goods(order.goods, ticket_names)
         for item in general_goods:
             name, qty = parse_goods_item(item)

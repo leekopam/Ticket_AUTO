@@ -19,7 +19,7 @@ from models.order_model import Order
 from project_paths import copy_data_file_to_managed_location, ensure_managed_data_file
 from services.excel_service import ExcelService
 from services.receipt_settings_store import ReceiptSettingsStore
-from viewmodels.order_rules import split_order_goods
+from viewmodels.order_rules import active_orders, split_order_goods
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +95,8 @@ def create_scan_router(
         if not ensure_managed_data_file().exists():
             return {"total": 0, "received": 0, "pending": 0, "present": False, "readable": False}
         try:
-            orders = excel_provider().search_orders_all("")
+            # 명단 건수도 기본 운영 대상(취소·환불 제외) 기준(PRD F04)
+            orders = active_orders(excel_provider().search_orders_all(""))
         except Exception:
             logger.warning("명단을 읽지 못함", exc_info=True)
             return {"total": 0, "received": 0, "pending": 0, "present": True, "readable": False}
