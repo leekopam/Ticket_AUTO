@@ -5,6 +5,13 @@ import { createHeader } from '../lib/header.js';
 const REFRESH_MS = 3000; // 승인 요청은 휴대폰 API로 들어와 알림이 없으므로 기존 Flet 탭과 같은 주기로 다시 조회
 const FILTERS = [['all', '전체'], ['online', '연결됨'], ['offline', '연결 끊김'], ['revoked', '차단됨']];
 const QUALITY_REFRESH_MS = 1000; // 인터넷 품질은 변화를 바로 보도록 1초마다 잰다(앞 측정이 끝나야 다음 측정)
+const NAME_MAX = 20; // 기기 이름 최대 길이(pairing_service.sanitize_alias와 같음)
+// 이름 옆 아이콘(Lucide pencil·check·x 모양, ISC 라이선스) — 새 의존성 없이 SVG 문자열만 쓴다
+const ICON_SVG = Object.fromEntries(Object.entries({
+  pencil: '<path d="M21.2 6.8a2.4 2.4 0 0 0-3.4-3.4L4.5 16.7 3.5 20.5l3.8-1z"/><path d="m15 5 4 4"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+}).map(([name, paths]) => [name, `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`]));
 const QUALITY_STATUS_CLASS = { good: 'is-online', warn: 'is-warning', poor: 'is-danger', unreachable: 'is-danger' };
 
 let cleanup = [];
@@ -13,7 +20,7 @@ export function mount(root, { api, store }) {
   const header = createHeader({ title: '연결', store });
   const status = el('p', { id: 'device-status', role: 'status' });
   // 목록은 3초마다 다시 그리므로 펼친 이름 변경·처리 이력과 입력 중인 값을 기기 ID로 보존한다
-  const view = { state: null, query: '', filter: 'all', paused: false, renameId: null, renameDraft: '', historyId: null, historyItems: null, historyText: '' };
+  const view = { state: null, query: '', filter: 'all', paused: false, renameId: null, renameDraft: '', renameError: '', historyId: null, historyItems: null, historyText: '' };
 
   // ── PC 서버 ──
   const serverState = el('span', { className: 'network-status' });
@@ -149,65 +156,101 @@ export function mount(root, { api, store }) {
     measureQuality({ auto: true });
   }
 
-  // 휴대폰 한 대 = 한 장의 카드. 연결 상태·품질·작업 버튼을 펼치지 않아도 바로 보이게 한다.
+  // 휴대폰 한 대 = 한 장의 카드. 이름 왼쪽 색 점이 연결 상태, 가운데가 품질, 오른쪽이 작업 버튼이다.
   function deviceEntry(device) {
     const id = device.record_id;
     const path = (action) => `/setup/devices/${encodeURIComponent(id)}/${action}`;
     const action = (label, key, onclick) => button(label, onclick, { className: 'btn secondary small', dataset: { action: key }, 'aria-label': `${device.display_name} ${label}` });
-    const isOnline = device.status_key === 'online';
-    // 끊김·차단 기기의 품질 라벨('연결 없음'·'차단됨')은 상태 배지와 겹치므로 연결된 기기만 품질을 붙인다
-    const quality = isOnline ? el('span', { className: `network-status ${QUALITY_STATUS_CLASS[device.quality_key] || ''}` }, `${device.quality_label} · 응답 ${device.rtt_text} ms · 누락 ${device.missed_text}회`) : null;
+    const editing = view.renameId === id;
     const sameName = device.reported_name === '-' || device.reported_name === device.display_name;
 
-    const info = el('div', { className: 'device-info' },
-      // 연결 상태는 문구 대신 이름 왼쪽 색 점으로 보여 준다(글자는 툴팁·카드 aria-label로 남긴다)
-      el('div', { className: 'device-name' },
-        el('span', { className: 'device-dot', title: device.status_text, 'aria-hidden': 'true' }),
-        el('strong', {}, device.display_name), sameName ? null : el('span', { className: 'info' }, device.reported_name)),
-      quality ? el('div', { className: 'device-badges' }, quality) : null,
+    // 연결 상태는 문구 대신 이름 왼쪽 색 점으로 보여 준다(글자는 툴팁·카드 aria-label로 남긴다)
+    const nameRow = el('div', { className: 'device-name' },
+      el('span', { className: 'device-dot', title: device.status_text, 'aria-hidden': 'true' }),
+      editing ? renameField(device, path('rename')) : [
+        el('strong', {}, device.display_name),
+        iconButton('pencil', `${device.display_name} 이름 변경`, 'rename', () => startRename(device), 'is-quiet'),
+        sameName ? null : el('span', { className: 'info' }, device.reported_name)]);
+    const info = el('div', { className: 'device-info' }, nameRow,
       el('p', { className: 'info' }, `마지막 활동 ${device.last_activity_text} · ${device.processed_text}`));
+    // 품질은 이름과 버튼 사이 빈 영역 가운데에 글자로만 둔다(끊김·차단 기기는 빈 칸)
+    const quality = el('span', { className: 'device-quality' },
+      device.status_key === 'online' ? `${device.quality_label} · 응답 ${device.rtt_text} ms · 누락 ${device.missed_text}회` : '');
 
     const actions = el('div', { className: 'device-actions' },
-      action('이름 변경', 'rename', () => toggleRename(device)),
       action(view.historyId === id ? '이력 닫기' : '처리 이력', 'history', () => toggleHistory(id)));
     if (device.can_disconnect) actions.append(action('연결 해제', 'disconnect', async () => {
       if (await confirmAction({ title: '연결 해제', detail: `${device.display_name}의 연결을 끊어요. 휴대폰이 다시 접속하면 자동으로 이어져요.`, confirmLabel: '연결 해제' })) await act(path('disconnect'), '');
     }));
+    // 차단 해제는 되돌리는 동작이라 카드에 바로 두고, 차단·등록 제거는 '제거' 팝업 하나에서 고른다
     if (device.can_unblock) actions.append(action('차단 해제', 'unblock', () => act(path('unblock'), '')));
-    if (device.can_revoke) actions.append(action('차단', 'block', async () => {
-      if (await confirmAction({ title: '차단', detail: `${device.display_name}의 연결 요청을 차단해요.`, confirmLabel: '차단', danger: true })) await act(path('block'), '');
-    }));
-    actions.append(action('등록 제거', 'forget', async () => {
-      if (await confirmAction({ title: '등록 제거', detail: '다시 사용하려면 연결 QR을 스캔해 승인받아야 해요.', confirmLabel: '등록 제거', danger: true })) await act(path('forget'), '');
-    }));
+    actions.append(action('제거', 'remove', () => openRemoveDialog(device, path)));
 
-    const card = el('article', { className: 'device-card', dataset: { id, status: device.status_key }, 'aria-label': `${device.display_name} ${device.status_text}` }, info, actions);
-    if (view.renameId === id) card.append(renameForm(device, path('rename')));
+    const card = el('article', { className: 'device-card', dataset: { id, status: device.status_key }, 'aria-label': `${device.display_name} ${device.status_text}` }, info, quality, actions);
     if (view.historyId === id) card.append(historyBox());
     return card;
   }
 
-  function toggleRename(device) {
-    const id = device.record_id;
-    view.renameId = view.renameId === id ? null : id;
-    view.renameDraft = device.display_name;
-    drawDevices();
-    focusDevice(id, view.renameId ? 'rename-input' : 'rename');
+  function iconButton(icon, label, key, onclick, extraClass = '') {
+    const node = el('button', { className: `icon-btn ${extraClass}`, type: 'button', title: label, 'aria-label': label, dataset: { action: key }, onclick });
+    node.innerHTML = ICON_SVG[icon]; // 고정 아이콘 문자열만 넣는다(데이터는 넣지 않음)
+    return node;
   }
 
-  function renameForm(device, renamePath) {
-    const close = () => { view.renameId = null; drawDevices(); focusDevice(device.record_id, 'rename'); };
-    const name = el('input', { className: 'input', maxLength: 20, value: view.renameDraft, 'aria-label': `${device.display_name} 새 이름`, dataset: { action: 'rename-input' } });
-    name.addEventListener('input', () => { view.renameDraft = name.value; });
-    const form = el('form', { className: 'net-tools device-rename' }, name,
-      el('button', { className: 'btn primary small', type: 'submit' }, '저장'),
-      button('취소', close, { className: 'btn secondary small' }));
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      if (await act(renamePath, '', { alias: name.value })) { view.renameId = null; drawDevices(); }
+  function startRename(device) {
+    Object.assign(view, { renameId: device.record_id, renameDraft: device.display_name, renameError: '' });
+    drawDevices();
+    const input = deviceList.querySelector('[data-action="rename-input"]');
+    input?.focus();
+    input?.select();
+  }
+
+  // 이름 자리에서 바로 고친다. Enter·저장 아이콘으로 저장, Esc·취소 아이콘으로 취소
+  function renameField(device, renamePath) {
+    const id = device.record_id;
+    const errorId = `rename-error-${id}`;
+    const input = el('input', { className: 'input device-name-input', maxLength: NAME_MAX, value: view.renameDraft, 'aria-label': `${device.display_name} 새 이름`, dataset: { action: 'rename-input' }, 'aria-describedby': view.renameError ? errorId : undefined });
+    input.addEventListener('input', () => { view.renameDraft = input.value; });
+    const close = () => { Object.assign(view, { renameId: null, renameError: '' }); drawDevices(); focusDevice(id, 'rename'); };
+    const save = async () => {
+      if (!input.value.trim()) {
+        view.renameError = '이름을 입력하세요.';
+        drawDevices();
+        focusDevice(id, 'rename-input');
+        return;
+      }
+      if (await act(renamePath, '', { alias: input.value })) close();
+    };
+    // 한글 조합 중 Enter는 글자 확정용이라 저장하지 않는다
+    input.addEventListener('keydown', (event) => {
+      if (event.isComposing) return;
+      if (event.key === 'Enter') { event.preventDefault(); save(); }
+      if (event.key === 'Escape') { event.preventDefault(); close(); }
     });
-    form.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(); });
-    return form;
+    return [input,
+      iconButton('check', '이름 저장', 'rename-save', save, 'is-save'),
+      iconButton('x', '이름 변경 취소', 'rename-cancel', close),
+      el('span', { className: 'device-name-error', id: errorId, role: 'alert' }, view.renameError)];
+  }
+
+  // 제거 팝업: 차단(목록에 남김)과 등록 제거(목록에서 삭제) 중 고른다. 처음 초점은 취소.
+  // 어느 쪽이든 다시 쓰려면 QR 연결과 PC 승인이 필요하다(승인하면 차단도 풀린다).
+  function openRemoveDialog(device, path) {
+    const dialog = el('dialog', { className: 'pc-paper remove-dialog', 'aria-labelledby': 'remove-title' });
+    const choose = (label, detail, extraClass, run) => el('button', { className: `remove-option ${extraClass}`, type: 'button', onclick: () => { dialog.close(); run(); } },
+      el('strong', {}, label), el('span', {}, detail));
+    const cancel = button('취소', () => dialog.close());
+    dialog.append(
+      el('h2', { className: 'h2', id: 'remove-title' }, `${device.display_name} 제거`),
+      el('p', { className: 'info' }, '어떻게 정리할지 고르세요. 어느 쪽이든 다시 쓰려면 연결 QR을 스캔하고 PC에서 승인해야 해요.'),
+      el('div', { className: 'remove-options' },
+        device.can_revoke ? choose('차단', '지금 연결을 끊고 목록에 남겨요. 이름과 처리 이력이 유지돼요.', '', () => act(path('block'), '')) : null,
+        choose('등록 제거', '목록에서 지워요. 이름과 기기 기록이 사라져요.', 'is-danger', () => act(path('forget'), ''))),
+      el('div', { className: 'remove-foot' }, cancel));
+    dialog.addEventListener('close', () => { dialog.remove(); focusDevice(device.record_id, 'remove'); });
+    document.body.append(dialog);
+    dialog.showModal();
+    cancel.focus();
   }
 
   // 처리 이력: 건마다 시각·주문·주문자와 그 휴대폰이 내준 입장권·상품 구성(기존 앱과 같음)

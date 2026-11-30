@@ -14,6 +14,9 @@
 .network-status.is-danger::before { background:var(--c-danger); }
 .btn.danger { background:var(--c-danger); color:#FFFFFF; border-color:var(--c-danger); }
 [role=status].is-error { color:var(--c-danger-tint-text); }
+/* 공통 초기화(margin:0) 때문에 모달이 왼쪽 위에 붙지 않게 화면 가운데에 띄운다 */
+dialog.pc-paper { margin:auto; }
+dialog.pc-paper::backdrop { background:rgb(0 0 0 / .35); }
 dialog.confirm-dialog[open] { grid-template-rows:auto auto auto; }
 dialog.confirm-dialog .net-tools { justify-content:flex-end; }
 #pair-code { image-rendering:pixelated; background:#FFFFFF; }
