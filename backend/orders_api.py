@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Callable
+from datetime import datetime
+from typing import Callable, Literal
 
 from fastapi import APIRouter
+from pydantic import BaseModel
 
 from backend.events import EventHub
 from backend.local_api import API_PREFIX, error_response
@@ -36,6 +38,14 @@ ORDERS_CHANGED = "orders.changed"
 FILTERS = ("all", "pending", "received")
 # 스캔이 돌고 있으면 기록 초기화와 수령 기록이 겹칠 수 있다.
 RESET_ALLOWED_RUNTIME_STATES = {"IDLE", "ERROR"}
+# 스캔 처리가 끝난 주문상태와 같게 남긴다(main.py 정상 처리 경로)
+RECEIVED_STATUS = "거래종료"
+
+
+class ResolveBody(BaseModel):
+    """확인 필요 주문의 실제 결과 — PC 담당자만 정한다(PRD F17·F27). 휴대폰 API에는 이 경로가 없다."""
+
+    result: Literal["received", "pending"]
 
 
 def _matches(order: Order, general: list[str], tickets: list[str], device_text: str, query: str) -> bool:
@@ -97,6 +107,7 @@ def create_orders_router(
                 "phone": order.phone,
                 "seat": order.seat or "",
                 "received": order.is_received,
+                "needs_check": order.needs_check,
                 "time_text": format_work_time(time_key) if time_key else "",
                 "device_text": device_text,
                 "ticket_items": tickets,
@@ -144,6 +155,38 @@ def create_orders_router(
         finally:
             print_lock.release()
         return {"ok": True, "copies": copies}
+
+    @router.post("/{order_number}/resolve")
+    def resolve(order_number: str, body: ResolveBody):
+        order = find(order_number)
+        if order is None:
+            return error_response("ORDER_NOT_FOUND", "주문을 찾지 못했어요. 명단을 다시 확인하세요.", 404)
+        if not order.needs_check:
+            return error_response("NOT_NEEDS_CHECK", "처리 결과 확인이 필요한 주문이 아니에요.", 409)
+        excel = excel_provider()
+        try:
+            if body.result == "received":
+                now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                saved = excel.mark_order_received(order.order_number, now) and excel.mark_order_status(
+                    order.order_number, RECEIVED_STATUS
+                )
+                if saved:
+                    excel.mark_order_processing_time(order.order_number, now)
+            else:
+                # 앱이 쓴 '확인필요'를 지워 원본 진행상태로 돌린다(처리 기록 초기화와 같은 방식)
+                saved = excel.rollback_order_received(order.order_number, "") and excel.mark_order_status(
+                    order.order_number, ""
+                )
+        except Exception:
+            logger.warning("확인 필요 확정 실패 order=%s", order_number, exc_info=True)
+            saved = False
+        if not saved:
+            return error_response(
+                "RESOLVE_FAILED", "명단 파일에 저장하지 못했어요. 다른 프로그램에서 열려 있는지 확인하세요.", 409
+            )
+        logger.info("확인 필요 확정 order=%s result=%s", order.order_number, body.result)
+        hub.publish(ORDERS_CHANGED, {})
+        return {"ok": True}
 
     @router.post("/reset-processing")
     def reset_processing():

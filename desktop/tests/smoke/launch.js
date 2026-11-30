@@ -9,9 +9,10 @@ const path = require('node:path');
 const APP_DIR = path.join(__dirname, '..', '..');
 const PACKAGED_EXE = path.join(APP_DIR, 'dist', 'win-unpacked', 'Ticket_AUTO.exe');
 
-function launchApp() {
+// dataDir: 설치본에 미리 채운 데이터 폴더를 쓸 때(합성 명단 등). 없으면 빈 임시 폴더.
+function launchApp({ dataDir } = {}) {
   if (process.env.TICKET_AUTO_PACKAGED !== '1') return electron.launch({ args: [APP_DIR] });
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ticket-auto-smoke-'));
+  dataDir = dataDir || fs.mkdtempSync(path.join(os.tmpdir(), 'ticket-auto-smoke-'));
   return electron.launch({ executablePath: PACKAGED_EXE, env: { ...process.env, TICKET_AUTO_DATA_DIR: dataDir } });
 }
 

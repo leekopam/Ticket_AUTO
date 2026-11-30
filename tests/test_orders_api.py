@@ -84,6 +84,54 @@ class OrdersApiTest(unittest.TestCase):
         self.assertEqual((data["total"], data["counts"]), (1, {"received": 0, "pending": 1}))
         self.assertEqual([(g["name"], g["remaining"], g["total"]) for g in data["goods_summary"]], [("키링", 2, 2)])
 
+    def _needs_check_roster(self) -> None:
+        path = Path(self._tmp.name) / "check.xlsx"
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["주문번호", "주문자명", "주문자연락처", "진행상태", "주문상태", "[상품1] 일반 입장권", "[상품2] 키링", "수령확인"])
+        ws.append(["ORDER-001", "김하늘", "010-1111-2222", "결제완료", "확인필요", 1, 2, ""])
+        ws.append(["ORDER-002", "박서준", "010-3333-4444", "결제완료", "", 1, 1, ""])
+        wb.save(path)
+        wb.close()
+        self.excel = ExcelService(str(path))
+
+    def resolve(self, number: str, result: str):
+        return self.client.post(f"/local/v1/orders/{number}/resolve", headers=HEADERS, json={"result": result})
+
+    def test_list_marks_needs_check_orders_as_pending_with_flag(self) -> None:
+        # PRD F42·AC11: 확인 필요는 미처리에 포함되고 사유로만 구분한다
+        self._needs_check_roster()
+        data = self.get()
+        flags = {o["order_number"]: (o["received"], o["needs_check"]) for o in data["orders"]}
+        self.assertEqual(flags, {"ORDER-001": (False, True), "ORDER-002": (False, False)})
+        self.assertEqual(data["goods_summary"], [{"name": "키링", "remaining": 3, "total": 3}])
+
+    def test_pc_resolves_needs_check_as_received(self) -> None:
+        # PRD F17: 처리로 확정하면 수령 상태와 상품 집계가 함께 바뀐다
+        self._needs_check_roster()
+        res = self.resolve("ORDER-001", "received")
+        self.assertEqual(res.status_code, 200, res.text)
+        order = self.excel.find_order("ORDER-001")
+        self.assertTrue(order.is_received)
+        self.assertEqual(order.order_status, "거래종료")
+        self.assertEqual(self.get()["goods_summary"], [{"name": "키링", "remaining": 1, "total": 3}])
+
+    def test_pc_resolves_needs_check_as_pending_restores_original_status(self) -> None:
+        self._needs_check_roster()
+        res = self.resolve("ORDER-001", "pending")
+        self.assertEqual(res.status_code, 200, res.text)
+        order = self.excel.find_order("ORDER-001")
+        self.assertFalse(order.is_received)
+        self.assertEqual(order.order_status, "결제완료")
+        self.assertFalse(order.needs_check)
+
+    def test_resolve_rejects_orders_without_needs_check_and_unknown_values(self) -> None:
+        self._needs_check_roster()
+        self.assertEqual(self.resolve("ORDER-002", "received").status_code, 409)
+        self.assertEqual(self.resolve("ORDER-404", "received").status_code, 404)
+        self.assertEqual(self.resolve("ORDER-001", "maybe").status_code, 422)
+        self.assertFalse(self.excel.find_order("ORDER-002").is_received)
+
     def test_received_filter_lists_latest_processed_first(self) -> None:
         self.excel.mark_order_received("ORDER-002", "2026-11-29 09:00:00")
         self.excel.mark_order_received("ORDER-001", "2026-11-28 12:00:00")

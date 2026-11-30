@@ -43,3 +43,9 @@ def test_order_cancelled_status_matches_prd_markers_only_for_cancel_and_refund()
         assert Order(order_status=status).is_cancelled, status
     for status in ("결제완료", "거래종료", "확인필요", ""):
         assert not Order(order_status=status).is_cancelled, status
+
+
+def test_order_needs_check_only_for_app_marker() -> None:
+    assert Order(order_status="확인필요").needs_check
+    for status in ("결제완료", "거래종료", "주문취소", ""):
+        assert not Order(order_status=status).needs_check, status

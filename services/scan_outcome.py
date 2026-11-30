@@ -27,11 +27,13 @@ def classify_scan_outcome(
     received_before: bool,
     missing: bool,
     cancelled: bool,
+    uncertain: bool,
 ) -> str:
     """처리가 끝난 뒤의 상태로 결과를 정한다.
 
     ready: 런타임이 준비 상태로 돌아왔는지, received_now: 엑셀의 현재 수령 여부,
     received_before: 스캔 시점에 이미 수령돼 있었는지(엑셀 또는 위치폼).
+    uncertain: 위치폼 처리 여부를 모르는 실패(또는 이미 확인필요인 주문)인지. 아니면 확실한 처리 실패다.
     """
     if ready and order_found and received_now:
         return ALREADY_PROCESSED if received_before else RECEIVED
@@ -39,4 +41,4 @@ def classify_scan_outcome(
         return NOT_FOUND
     if cancelled:
         return CANCELLED
-    return NEEDS_CHECK if order_found else FAILED
+    return NEEDS_CHECK if order_found and uncertain else FAILED

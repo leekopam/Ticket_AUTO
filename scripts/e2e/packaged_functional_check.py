@@ -36,11 +36,12 @@ READY_TIMEOUT_SEC = 60
 RUNTIME_READY_TIMEOUT_SEC = 60
 ACTION_TIMEOUT_SEC = 60
 
-# 합성 명단: 정상 2건, 취소 1건. 이름·번호는 가짜.
+# 합성 명단: 정상 2건, 취소 1건, 확인 필요 1건. 이름·번호는 가짜.
 ORDER_OK_1 = "TEST0001_AAAA0001"
 ORDER_OK_2 = "TEST0002_AAAA0002"
 ORDER_CANCELLED = "TEST0003_AAAA0003"
 ORDER_UNKNOWN = "TEST9999_ZZZZ9999"
+ORDER_CHECK = "TEST0004_AAAA0004"  # 앱이 '확인필요'로 남긴 주문(위치폼 처리 여부 모름)
 
 
 def write_roster(path: Path) -> None:
@@ -52,6 +53,7 @@ def write_roster(path: Path) -> None:
     ws.append([ORDER_OK_1, "시험일", "010-0000-0001", "A-1", "결제완료", 1, 2])
     ws.append([ORDER_OK_2, "시험이", "010-0000-0002", "A-2", "결제완료", 1, 1])
     ws.append([ORDER_CANCELLED, "시험삼", "010-0000-0003", "A-3", "주문취소", 1, 3])
+    ws.append([ORDER_CHECK, "시험사", "010-0000-0004", "A-4", "확인필요", 1, None])
     wb.save(path)
 
 
@@ -191,7 +193,7 @@ def run(exe: Path) -> int:
         try:
             report.check("백엔드 시작(READY)", backend.port > 0, f"port={backend.port}")
             scan_state = backend.local.get("/scan").json()
-            report.check("명단 인식·취소 제외 건수(F01·F04)", scan_state.get("roster", {}).get("total") == 2, scan_state.get("roster"))
+            report.check("명단 인식·취소 제외 건수(F01·F04)", scan_state.get("roster", {}).get("total") == 3, scan_state.get("roster"))
 
             debug = backend.local.put("/settings/debug", json={"offline_scan_mode": True}).json()
             report.check("오프라인 테스트 모드 켜기", debug.get("offline_scan_mode") is True, debug)
@@ -232,6 +234,14 @@ def run(exe: Path) -> int:
             report.check("같은 주문 다시 스캔 → 중복(F40)", dup.get("state") == "already_processed", dup.get("state"))
             cancelled = phone.scan(ORDER_CANCELLED)
             report.check("취소 주문 스캔 → 처리 안 됨(F04·F13·F41)", cancelled.get("state") in ("failed", "rejected"), cancelled)
+            blocked = phone.scan(ORDER_CHECK)
+            report.check("확인 필요 주문 재스캔 → 처리 안 함(F28)", blocked.get("state") == "needs_reconciliation", blocked.get("state"))
+            from_phone = phone.http.post(f"/v1/orders/{ORDER_CHECK}/resolve", json={"result": "pending"})
+            report.check("휴대폰은 확인 필요 확정 불가(F27·AC10)", from_phone.status_code in (404, 405), from_phone.status_code)
+            resolved = backend.local.post(f"/orders/{ORDER_CHECK}/resolve", json={"result": "pending"})
+            report.check("PC에서 미처리로 확정(F17)", resolved.status_code == 200, resolved.text[:120])
+            after_resolve = phone.scan(ORDER_CHECK)
+            report.check("확정 뒤 다시 스캔 → 처리", after_resolve.get("state") == "succeeded", after_resolve.get("state"))
             unknown = phone.scan(ORDER_UNKNOWN)
             report.check("명단에 없는 주문 → 처리 안 됨(F41)", unknown.get("state") in ("failed", "rejected"), unknown)
 
