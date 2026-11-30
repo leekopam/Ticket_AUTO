@@ -19,8 +19,12 @@ cd /d "%~dp0"
 if not exist "desktop\dist\win-unpacked\Ticket_AUTO.exe" goto fail
 if not exist "desktop\dist\win-unpacked\resources\backend\ticket_backend.exe" goto fail
 rem 3) packaged self-check: QR, camera, Excel, printer, audio, browser, LAN server inside the built backend
+rem self-check writes into a throwaway data dir, never the operator's %APPDATA%\Ticket_AUTO
+set "TICKET_AUTO_DATA_DIR=%~dp0desktop\dist\selfcheck-data"
 "desktop\dist\win-unpacked\resources\backend\ticket_backend.exe" --self-check --out "desktop\dist\selfcheck-backend.json"
-if errorlevel 1 goto fail
+set "SELFCHECK_RESULT=%errorlevel%"
+set "TICKET_AUTO_DATA_DIR="
+if not "%SELFCHECK_RESULT%"=="0" goto fail
 echo [OK] PC build done: desktop\dist\win-unpacked\Ticket_AUTO.exe
 exit /b 0
 

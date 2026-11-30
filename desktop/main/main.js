@@ -27,8 +27,9 @@ let restartCount = 0;
 let quitting = false;
 
 function logPath() {
-  // 백엔드 로그(.runtime/app.log)와 같은 폴더에 남긴다.
-  const dir = app.isPackaged ? path.join(process.resourcesPath, 'backend', '.runtime') : path.join(PROJECT_ROOT, '.runtime');
+  // 백엔드 로그(.runtime/app.log)와 같은 폴더에 남긴다. 설치본은 빌드 폴더 밖 데이터 폴더(project_paths.py와 같은 규칙).
+  const dataRoot = process.env.TICKET_AUTO_DATA_DIR || path.join(app.getPath('appData'), 'Ticket_AUTO');
+  const dir = app.isPackaged ? path.join(dataRoot, '.runtime') : path.join(PROJECT_ROOT, '.runtime');
   fs.mkdirSync(dir, { recursive: true });
   return path.join(dir, 'desktop.log');
 }

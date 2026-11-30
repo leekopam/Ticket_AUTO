@@ -30,7 +30,13 @@ from backend.receipt_api import create_receipt_router
 from backend.scan_api import ORDERS_CHANGED, create_scan_router, order_result
 from backend.settings_api import create_settings_router
 from backend.setup_api import create_setup_router
-from project_paths import ensure_managed_data_file, resolve_project_path
+from project_paths import (
+    ensure_managed_data_file,
+    ensure_managed_sound_dir,
+    ensure_managed_templates_dir,
+    migrate_frozen_portable_data,
+    resolve_project_path,
+)
 from services.excel_service import ExcelService
 from services.internet_quality_service import InternetQualityMonitor
 from services.receipt_canvas_store import ReceiptCanvasStore
@@ -108,7 +114,14 @@ def main() -> int:
         from services.self_check_service import run_self_check_cli
 
         return run_self_check_cli(sys.argv[1:], required_modules=("fastapi", "uvicorn"))
+    # 예전 설치본은 빌드 폴더 안에 데이터를 뒀다. 로그·설정을 열기 전에 새 데이터 폴더로 한 번 옮긴다.
+    migrated = migrate_frozen_portable_data()
     setup_file_logging()
+    if migrated:
+        logger.info("예전 설치본 데이터를 새 데이터 폴더로 복사: %s", ", ".join(migrated))
+    # 설치본은 번들 자원(소리·영수증 서식)과 데이터 폴더가 다르므로 없는 파일만 데이터 폴더로 채운다.
+    ensure_managed_sound_dir()
+    ensure_managed_templates_dir()
     # 이후 띄우는 Chromium 등 자식은 백엔드가 어떻게 끝나든 함께 끝난다(핸들은 끝까지 유지).
     job_joined = join_kill_on_close_job()
     token = os.environ.get(TOKEN_ENV, "")
