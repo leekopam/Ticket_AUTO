@@ -46,10 +46,17 @@ export function mount(root, { api, store }) {
   const copyButton = button('주문번호 복사', () => copyOrderNumber(), { dataset: { action: 'copy-id' } });
   const previewButton = button('영수증 미리보기', () => openPreview(previewButton), { dataset: { action: 'preview-receipt' } });
   const printButton = button('영수증 재출력', () => reprint(printButton), { variant: 'primary', dataset: { action: 'print' } });
+  // 처리 결과 확인 필요(위치폼 처리 여부 모름): PC 담당자만 실제 결과로 확정한다(PRD F17·F27). 확정 전에는 스캔해도 처리하지 않는다.
+  const resolveReceived = button('처리로 확정', () => resolve('received', resolveReceived), { variant: 'primary', dataset: { action: 'resolve-received' } });
+  const resolvePending = button('미처리로 확정', () => resolve('pending', resolvePending), { dataset: { action: 'resolve-pending' } });
+  const checkBlock = el('div', { className: 'needs-check', id: 'order-needs-check', hidden: true },
+    el('p', { className: 'needs-check-reason' }, '처리 결과 확인 필요'),
+    el('div', { className: 'result-actions' }, resolveReceived, resolvePending));
   const detailEmpty = el('p', { className: 'info' }, '목록에서 주문을 고르면 상세가 보여요.');
   const detailBody = el('div', { hidden: true },
     el('div', { className: 'result-top' }, el('span', { className: 'result-context' }, '선택한 주문'), detailBadge),
     detailProcessed,
+    checkBlock,
     detailName, detailId, el('p', { className: 'order-contact' }, '연락처 ', detailPhone),
     el('div', { className: 'state-pair' },
       el('div', { className: 'state-cell' }, el('span', {}, '입장'), admission),
@@ -133,7 +140,8 @@ export function mount(root, { api, store }) {
         // 처리된 주문은 누가 처리했는지(PC 또는 휴대폰 이름)를 배지 아래에 함께 보인다.
         el('span', { className: 'row-status' },
           el('span', { className: `badge ${o.received ? 'is-success' : ''}` }, o.received ? '처리' : '미처리'),
-          o.received && o.device_text ? el('small', { className: 'row-device' }, o.device_text) : null));
+          o.received && o.device_text ? el('small', { className: 'row-device' }, o.device_text) : null,
+          o.needs_check ? el('small', { className: 'row-device row-check' }, '확인 필요') : null));
       row.addEventListener('click', () => { view.selected = o.order_number; actionMessage.textContent = ''; drawList(); drawDetail(); });
       return row;
     }));
@@ -155,6 +163,7 @@ export function mount(root, { api, store }) {
     // 누가·언제 처리했는지를 상세 맨 위에 둔다(처리 내역 칸까지 내려가지 않아도 보이게)
     detailProcessed.hidden = !o.received;
     detailProcessed.textContent = o.received ? `처리 ${o.device_text || 'PC'}${o.time_text ? ` · ${o.time_text}` : ''}` : '';
+    checkBlock.hidden = !o.needs_check;
     detailName.textContent = o.name || '이름 없음';
     detailId.textContent = o.order_number;
     detailPhone.textContent = o.phone || '없음';
@@ -213,6 +222,28 @@ export function mount(root, { api, store }) {
     try {
       const { copies } = await api.post(`/orders/${encodeURIComponent(o.order_number)}/reprint`);
       announce(actionMessage, `영수증 ${copies}매를 다시 출력했어요. 입장·굿즈 상태와 집계는 그대로예요.`);
+    } catch (error) {
+      announce(actionMessage, error.message, { error: true });
+    } finally {
+      trigger.disabled = false;
+    }
+  }
+
+  async function resolve(result, trigger) {
+    const o = selectedOrder();
+    if (!o) return;
+    const received = result === 'received';
+    const ok = await confirmAction({
+      title: received ? '처리로 확정' : '미처리로 확정',
+      detail: `${o.name || '이름 없음'} · ${o.order_number}. ${received ? '처리 상태와 상품별 수량이 바뀌어요.' : '확정 뒤 다시 스캔하면 처리할 수 있어요.'}`,
+      confirmLabel: received ? '처리로 확정' : '미처리로 확정',
+    });
+    if (!ok) return;
+    trigger.disabled = true;
+    try {
+      await api.post(`/orders/${encodeURIComponent(o.order_number)}/resolve`, { result });
+      announce(actionMessage, received ? '처리로 확정했어요.' : '미처리로 확정했어요.');
+      await load();
     } catch (error) {
       announce(actionMessage, error.message, { error: true });
     } finally {

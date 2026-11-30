@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 
 # 수령 대상에서 빼는 주문상태 낱말(PRD F05: 자동주문취소·주문취소·환불완료). 부분 일치라 같은 계열 표기도 막는다.
 CANCELLED_STATUS_KEYWORDS = ("취소", "환불")
+# 위치폼 처리 여부를 모르는 주문에 앱이 남기는 주문상태(PRD F24). PC 담당자가 확정할 때까지 다시 처리하지 않는다.
+NEEDS_CHECK_STATUS = "확인필요"
 
 
 @dataclass
@@ -36,6 +38,11 @@ class Order:
         """취소·환불된 주문인지 — 자동 수령·기본 목록·상품 집계에서 뺀다."""
         status = self.order_status or ""
         return any(keyword in status for keyword in CANCELLED_STATUS_KEYWORDS)
+
+    @property
+    def needs_check(self) -> bool:
+        """처리 결과 확인이 필요한 주문인지(PC 확정 전까지 재처리 차단)."""
+        return NEEDS_CHECK_STATUS in (self.order_status or "")
 
     @property
     def is_received(self) -> bool:

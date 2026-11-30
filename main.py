@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 
 from openpyxl import load_workbook
 
-from models.order_model import Order
+from models.order_model import NEEDS_CHECK_STATUS, Order
 from models.receipt_settings_model import ReceiptSettings
 from models.ticket_debug_settings_model import TicketDebugSettings
 from project_paths import ensure_managed_data_file, resolve_project_path
@@ -74,6 +74,12 @@ class AppState(Enum):
 
 
 StatusListener = Callable[[str, str], None]
+
+# 수령 버튼을 누르기 전에 멈춘 실패 — 위치폼이 처리하지 않은 게 확실해 다시 스캔해도 된다.
+# 그 밖의 코드(클릭·확인 실패, 네트워크, 예외, 처음 보는 코드)는 처리됐을 수 있어 '확인필요'로 남긴다.
+CERTAIN_UNPROCESSED_ERROR_CODES = frozenset({
+    "BROWSER_NOT_READY", "NO_ACTIVE_PAGE", "OPEN_PAGE_FAILED", "INVALID_URL", "AUTH_REQUIRED", "REQUEST_OPTION_INVALID",
+})
 
 
 @dataclass
@@ -392,6 +398,18 @@ class Application:
         self._scan_web_already_received = False
         self._scan_order_missing = ""
         self._scan_order_cancelled = False
+        self._scan_uncertain = False
+
+    def _mark_scan_uncertain(self, order_number: str) -> None:
+        """위치폼 처리 여부를 모르는 실패 — 명단에 '확인필요'를 남겨 PC 확정 전까지 재처리를 막는다(PRD F24·F28)."""
+        self._scan_uncertain = True
+        try:
+            saved = self._excel_service.mark_order_status(order_number, NEEDS_CHECK_STATUS)
+        except Exception:
+            logger.warning("확인필요 표시 저장 중 예외 order=%s", order_number, exc_info=True)
+            return
+        if saved is False:
+            logger.warning("확인필요 표시 저장 실패 order=%s", order_number)
 
     def _judge_scan_outcome(self) -> dict[str, str]:
         """처리가 끝난 뒤 엑셀·런타임 상태로 결과를 정한다(휴대폰 응답과 PC 화면 공용)."""
@@ -404,6 +422,7 @@ class Application:
             received_before=self._scan_was_received or self._scan_web_already_received,
             missing=bool(self._scan_order_missing),
             cancelled=self._scan_order_cancelled,
+            uncertain=self._scan_uncertain,
         )
         return {
             "outcome": outcome,
@@ -690,6 +709,8 @@ class Application:
                     self._emit_result(judged)
                 except Exception:
                     logger.exception("휴대폰 QR 처리 실패")
+                    if self._last_scan_order is not None:
+                        self._mark_scan_uncertain(self._last_scan_order.order_number)
                     phone_scan.result = {"state": "needs_reconciliation", "message": "PC에서 처리 상태를 확인해주세요."}
                 finally:
                     self._active_phone_scan = None
@@ -823,6 +844,12 @@ class Application:
             self._order_view.show_or_update(order)
         self._emit_order(order)
 
+        if order.needs_check:
+            # 이전 처리 결과를 모르는 주문 — PC 담당자가 확정하기 전에는 위치폼을 다시 누르지 않는다(PRD F28)
+            self._scan_uncertain = True
+            self._enter_ready("처리 결과 확인이 필요한 주문입니다. PC에서 확정한 뒤 다시 스캔하세요.")
+            return
+
         if order.is_received:
             debug_settings = self._load_ticket_debug_settings()
             count_as_processed = self._should_count_scan_success_as_processed(debug_settings)
@@ -918,6 +945,8 @@ class Application:
                     click_result.error_code,
                     click_result.error_message,
                 )
+                if click_result.error_code not in CERTAIN_UNPROCESSED_ERROR_CODES:
+                    self._mark_scan_uncertain(order.order_number)
                 self._enter_error(self._receipt_failure_status_message(click_result))
                 return
 
@@ -926,6 +955,7 @@ class Application:
         if not self._order_viewmodel.mark_current_order_received(received_at):
             data_path = ensure_managed_data_file()
             logger.warning("수령확인 저장 실패 order=%s file=%s", order.order_number, data_path)
+            self._mark_scan_uncertain(order.order_number)
             self._enter_error(f"수령확인 저장 실패: 엑셀 파일 권한/잠금을 확인해주세요. (파일: {data_path})")
             return
 
@@ -938,6 +968,7 @@ class Application:
             status_saved = False
         if status_saved is False:
             rollback_ok = self._order_viewmodel.rollback_current_order_received(previous_received)
+            self._mark_scan_uncertain(order.order_number)
             if rollback_ok:
                 self._enter_error("주문상태 저장 실패로 수령확인을 원복했습니다.")
             else:
@@ -979,6 +1010,7 @@ class Application:
             logger.warning("처리시간 저장 실패 order=%s error=%s", order.order_number, exc)
             processing_time_saved = False
         if not processing_time_saved:
+            self._mark_scan_uncertain(order.order_number)
             self._enter_error("처리시간 저장 실패: 엑셀 파일 권한/잠금을 확인해주세요.")
             return
 

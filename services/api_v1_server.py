@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from typing_extensions import Annotated
 
 from models.order_goods import split_order_goods
-from models.order_model import active_orders
+from models.order_model import NEEDS_CHECK_STATUS, active_orders
 from services.device_presence import (
     connection_quality,
     display_names,
@@ -42,7 +42,7 @@ SCAN_IN_FLIGHT_MAX = 4
 ACTION_RECEIPT = "receipt"
 ACTION_SCAN_RECEIPT = "scan_receipt"
 TERMINAL_STATES = {"succeeded", "already_processed", "failed", "needs_reconciliation", "rejected"}
-RECONCILE_MARKER = "확인필요"
+RECONCILE_MARKER = NEEDS_CHECK_STATUS
 WORK_LOG_DEFAULT_LIMIT = 200
 WORK_LOG_MAX_LIMIT = 500
 

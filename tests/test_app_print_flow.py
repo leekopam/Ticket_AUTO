@@ -1223,3 +1223,48 @@ class OnlineModeGuaranteeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class NeedsCheckFlowTest(unittest.TestCase):
+    """PRD F24·F28: 위치폼 처리 여부를 모르는 실패만 '확인필요'로 남기고, 그 주문은 PC 확정 전까지 다시 처리하지 않는다."""
+
+    def _run(self, order_vm: _FakeOrderViewModel, excel: _FakeExcelService | None = None):
+        app = _build_app_with_order_vm(order_vm)
+        if excel is not None:
+            app._excel_service = excel
+        app._begin_scan_tracking()
+        with patch("main.print_order_receipt"), patch.object(app, "_play_scan_success_sound"),                 patch.object(app, "_commit_scan_success_count"), patch("main.time.sleep"):
+            app._process_resolved_qr(
+                "https://witchform.com/qrcode_link.php?a=1",
+                BrowserResolveResult(ok=True, status_code=302, location="/x"),
+                allow_auth_retry=False,
+            )
+        return app
+
+    def _order(self, status: str = "") -> Order:
+        return Order(order_number="ORDER-001", name="홍길동", phone="010", seat="A-1", goods=[], order_status=status)
+
+    def test_ambiguous_click_failure_marks_needs_check(self) -> None:
+        fail = ReceiptClickResult(success=False, error_code="VERIFY_FAILED", error_message="확인 못 함")
+        app = self._run(_FakeOrderViewModel(order=self._order(), click_result=fail))
+        self.assertTrue(app._scan_uncertain)
+        self.assertIn(("ORDER-001", "확인필요"), app._excel_service.status_calls)
+
+    def test_record_save_failure_after_witchform_marks_needs_check(self) -> None:
+        app = self._run(_FakeOrderViewModel(order=self._order(), mark_ok=False))
+        self.assertTrue(app._scan_uncertain)
+        self.assertIn(("ORDER-001", "확인필요"), app._excel_service.status_calls)
+
+    def test_page_not_opened_is_plain_failure_without_marker(self) -> None:
+        app = self._run(_FakeOrderViewModel(order=self._order(), open_ok=False))
+        self.assertFalse(app._scan_uncertain)
+        self.assertEqual(app._excel_service.status_calls, [])
+
+    def test_needs_check_order_is_not_processed_again_until_pc_resolves(self) -> None:
+        order_vm = _FakeOrderViewModel(order=self._order("확인필요"))
+        app = self._run(order_vm)
+        self.assertEqual((order_vm.open_calls, order_vm.complete_calls, order_vm.mark_calls), (0, 0, 0))
+        self.assertTrue(app._scan_uncertain)
+        self.assertEqual(app._excel_service.status_calls, [])
+        self.assertIn("PC에서 확정", app._scanner_view.status_message)
