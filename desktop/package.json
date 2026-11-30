@@ -50,7 +50,8 @@
       "uninstallerIcon": "build-resources/icon.ico",
       "installerLanguages": ["ko_KR"],
       "language": "1042",
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "include": "build-resources/installer.nsh"
     },
     "asar": true
   }
