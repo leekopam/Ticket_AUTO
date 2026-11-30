@@ -260,6 +260,31 @@ def test_cancelled_and_received_orders_rejected(env):
     assert received.json()["error"]["code"] == "ALREADY_PROCESSED"
 
 
+def test_needs_check_order_and_unresolved_request_block_retry(env):
+    """PRD F28: '확인필요' 주문과 결과를 모르는 작업이 남은 주문은 PC 확정 전까지 다시 요청할 수 없다."""
+    token = _pair_device(env)
+    env["excel"].mark_order_status("AAAA1111_BBBB2222", "확인필요")
+    marked = env["client"].post("/v1/actions", json={
+        "request_id": str(uuid.uuid4()), "order_id": "AAAA1111_BBBB2222",
+        "action": "receipt", "dataset_generation": "",
+    }, headers=_auth(token)).json()
+    assert marked["error"]["code"] == "NEEDS_RECONCILIATION"
+
+    first = env["client"].post("/v1/actions", json={
+        "request_id": "r-first", "order_id": "EEEE5555_FFFF6666",
+        "action": "receipt", "dataset_generation": "",
+    }, headers=_auth(token)).json()
+    assert first["state"] in ("accepted", "in_progress")
+    env["client"].post("/v1/actions/r-first/result", json={"state": "needs_reconciliation", "detail": "응답 없음"},
+                       headers=_auth(token))
+    retry = env["client"].post("/v1/actions", json={
+        "request_id": "r-retry", "order_id": "EEEE5555_FFFF6666",
+        "action": "receipt", "dataset_generation": "",
+    }, headers=_auth(token)).json()
+    assert retry["state"] == "rejected"
+    assert retry["error"]["code"] == "NEEDS_RECONCILIATION"
+
+
 def test_write_failure_becomes_needs_reconciliation(env, monkeypatch):
     token = _pair_device(env)
     request_id = str(uuid.uuid4())
