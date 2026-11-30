@@ -246,6 +246,7 @@ class ActionRegistry:
                 if not record.get("order_id") and result.get("order_id"):
                     record["order_id"] = str(result["order_id"])
             record["updated_at"] = self._now()
+            alias_rids: list[str] = []
             if state in TERMINAL_STATES:
                 order_id = record.get("order_id", "")
                 if self._order_locks.get(order_id) == request_id:
@@ -254,6 +255,13 @@ class ActionRegistry:
                     self._consecutive_failures += 1
                 elif state == "succeeded":
                     self._consecutive_failures = 0
+                # 종결이 보이는 순간 '진행 중' 표시도 함께 지운다. xlsx 기록 저장 뒤로 미루면 그 사이 같은 QR 재스캔이
+                # 끝난 요청에 묶여 '중복' 대신 첫 결과('처리')를 받는다(결함 4).
+                qr_url = record.get("qr_url", "")
+                if qr_url and self._inflight_scans.get(qr_url) == request_id:
+                    del self._inflight_scans[qr_url]
+                # 동일 QR 귀속 요청들은 같은 결과를 받는다 (자동 재실행 없이 결과 공유).
+                alias_rids = [rid for rid, p in self._scan_aliases.items() if p == request_id]
         updates = {"state": state, "result_json": json.dumps(record["result"], ensure_ascii=False)}
         if record.get("order_id"):
             updates["order_id"] = record["order_id"]
@@ -262,15 +270,8 @@ class ActionRegistry:
         if name:
             updates["device_name"] = name
         self._excel.update_operation(request_id, updates)
-        if state in TERMINAL_STATES:
-            with self._lock:
-                qr_url = record.get("qr_url", "")
-                if qr_url and self._inflight_scans.get(qr_url) == request_id:
-                    del self._inflight_scans[qr_url]
-                # 동일 QR 귀속 요청들은 같은 결과를 받는다 (자동 재실행 없이 결과 공유).
-                alias_rids = [rid for rid, p in self._scan_aliases.items() if p == request_id]
-            for rid in alias_rids:
-                self.transition(rid, state, result)
+        for rid in alias_rids:
+            self.transition(rid, state, result)
         return record
 
     @property
