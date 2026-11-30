@@ -49,3 +49,21 @@ def test_order_needs_check_only_for_app_marker() -> None:
     assert Order(order_status="확인필요").needs_check
     for status in ("결제완료", "거래종료", "주문취소", ""):
         assert not Order(order_status=status).needs_check, status
+
+
+def test_only_paid_orders_are_eligible_when_roster_has_payment_status() -> None:
+    # PRD F05: 진행상태가 결제완료인 주문만 수령 대상. 빈 값·처음 보는 값은 대상이 아니다
+    assert Order(payment_status="결제완료", payment_status_known=True).is_eligible
+    for status in ("입금대기", "", "주문취소", "환불완료"):
+        assert not Order(payment_status=status, payment_status_known=True).is_eligible, status
+    # 상태 열이 아예 없는 명단은 판단 근거가 없어 취소 표시만 거른다(기존 동작)
+    assert Order().is_eligible
+    assert not Order(order_status="주문취소").is_eligible
+
+
+def test_goods_counts_leave_out_unpaid_orders() -> None:
+    orders = [
+        Order(order_number="A", goods=["키링 x1"], payment_status="결제완료", payment_status_known=True),
+        Order(order_number="B", goods=["키링 x5"], payment_status="입금대기", payment_status_known=True),
+    ]
+    assert goods_counts(orders, []) == [("키링", 1, 1)]

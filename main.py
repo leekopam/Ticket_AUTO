@@ -398,6 +398,7 @@ class Application:
         self._scan_web_already_received = False
         self._scan_order_missing = ""
         self._scan_order_cancelled = False
+        self._scan_order_unpaid = False
         self._scan_uncertain = False
 
     def _mark_scan_uncertain(self, order_number: str) -> None:
@@ -422,6 +423,7 @@ class Application:
             received_before=self._scan_was_received or self._scan_web_already_received,
             missing=bool(self._scan_order_missing),
             cancelled=self._scan_order_cancelled,
+            not_paid=self._scan_order_unpaid,
             uncertain=self._scan_uncertain,
         )
         return {
@@ -848,6 +850,12 @@ class Application:
         if order.is_cancelled:
             self._scan_order_cancelled = True
             self._enter_ready("취소된 주문은 수령 처리할 수 없습니다.")
+            return
+
+        if not order.is_eligible:
+            # PRD F05: 결제완료가 아닌 주문(입금대기·빈 값 등)은 자동 수령하지 않는다
+            self._scan_order_unpaid = True
+            self._enter_ready(f"결제 완료가 아닌 주문은 수령 처리할 수 없습니다. (상태: {order.payment_status or '없음'})")
             return
 
         if self._order_view is not None:

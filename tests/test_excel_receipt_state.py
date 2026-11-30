@@ -99,6 +99,41 @@ class ExcelReceiptStateTest(unittest.TestCase):
             self.assertEqual(order.received_at, "")
             self.assertFalse(order.is_received)
 
+    def test_payment_status_comes_from_source_progress_status_not_app_status(self) -> None:
+        # 앱이 주문상태에 거래종료·확인필요를 써도 결제 여부는 원본 진행상태로 판단한다(PRD F05)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            file_path = Path(temp_dir) / "data.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.append(["주문번호", "주문자명", "진행상태", "주문상태"])
+            ws.append(["ORDER-001", "가", "결제완료", "거래종료"])
+            ws.append(["ORDER-002", "나", "입금대기", ""])
+            ws.append(["ORDER-003", "다", "", ""])
+            wb.save(file_path)
+            wb.close()
+            service = ExcelService(str(file_path))
+            self.assertTrue(service.find_order("ORDER-001").is_eligible)
+            self.assertFalse(service.find_order("ORDER-002").is_eligible)
+            self.assertFalse(service.find_order("ORDER-003").is_eligible)
+
+    def test_roster_without_progress_status_filters_only_cancelled(self) -> None:
+        # 진행상태 열이 없으면 결제 여부를 알 수 없어 취소·환불 표시만 거른다(주문상태 거래중·거래종료는 결제 정보가 아님)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            file_path = Path(temp_dir) / "data.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.append(["주문번호", "주문자명", "주문상태"])
+            ws.append(["ORDER-001", "가", "거래중"])
+            ws.append(["ORDER-002", "나", "거래종료"])
+            ws.append(["ORDER-003", "다", "주문취소"])
+            wb.save(file_path)
+            wb.close()
+            service = ExcelService(str(file_path))
+            self.assertEqual(
+                [service.find_order(n).is_eligible for n in ("ORDER-001", "ORDER-002", "ORDER-003")],
+                [True, True, False],
+            )
+
     def test_get_event_records_returns_empty_for_missing_workbook(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             missing_path = Path(temp_dir) / "missing.xlsx"

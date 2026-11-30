@@ -50,6 +50,7 @@ export function mount(root, { api, store }) {
     already_processed: ['중복', 'is-info', 'duplicate'],
     not_found: ['미처리', 'is-danger', 'not-found', '명단에 없는 주문', '명단에 없는 주문'],
     cancelled: ['미처리', 'is-danger', 'failed', '취소된 주문', '취소된 주문'],
+    not_paid: ['미처리', 'is-danger', 'failed', '결제 완료가 아닌 주문', '결제 완료가 아닌 주문'],
     needs_check: ['미처리', 'is-warning', 'uncertain', undefined, '처리 결과 확인 필요'],
     failed: ['미처리', 'is-danger', 'failed', '주문 확인 불가', '처리 실패'],
   };

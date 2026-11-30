@@ -4,6 +4,7 @@ from services.scan_outcome import (
     FAILED,
     NEEDS_CHECK,
     NOT_FOUND,
+    NOT_PAID,
     PHONE_STATE,
     RECEIVED,
     classify_scan_outcome,
@@ -11,7 +12,7 @@ from services.scan_outcome import (
 
 
 def judge(**overrides):
-    base = dict(ready=True, order_found=True, received_now=True, received_before=False, missing=False, cancelled=False, uncertain=False)
+    base = dict(ready=True, order_found=True, received_now=True, received_before=False, missing=False, cancelled=False, not_paid=False, uncertain=False)
     base.update(overrides)
     return classify_scan_outcome(**base)
 
@@ -26,6 +27,11 @@ def test_스캔_전에_이미_수령됐으면_이미_처리됨():
 
 def test_명단에_없으면_주문_없음():
     assert judge(order_found=False, received_now=False, missing=True, ready=False) == NOT_FOUND
+
+
+def test_결제_완료가_아닌_주문은_결제_미완료():
+    assert judge(order_found=False, received_now=False, not_paid=True) == NOT_PAID
+    assert PHONE_STATE[NOT_PAID] == "failed"
 
 
 def test_취소_주문은_취소():

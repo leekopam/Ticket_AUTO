@@ -132,6 +132,22 @@ class OrdersApiTest(unittest.TestCase):
         self.assertEqual(self.resolve("ORDER-001", "maybe").status_code, 422)
         self.assertFalse(self.excel.find_order("ORDER-002").is_received)
 
+    def test_unpaid_orders_left_out_of_list_counts_and_goods(self) -> None:
+        # PRD F05: 진행상태가 결제완료가 아닌 주문(빈 값·입금대기)은 기본 목록·건수·상품 수량에서 뺀다
+        path = Path(self._tmp.name) / "paid.xlsx"
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["주문번호", "주문자명", "주문자연락처", "진행상태", "주문상태", "[상품1] 일반 입장권", "[상품2] 키링"])
+        ws.append(["ORDER-001", "김하늘", "010-1111-2222", "결제완료", "", 1, 2])
+        ws.append(["ORDER-005", "정입금", "010-9999-0000", "입금대기", "", 1, 5])
+        ws.append(["ORDER-006", "빈상태", "010-9999-0001", "", "", 1, 7])
+        wb.save(path)
+        wb.close()
+        self.excel = ExcelService(str(path))
+        data = self.get()
+        self.assertEqual([o["order_number"] for o in data["orders"]], ["ORDER-001"])
+        self.assertEqual([(g["name"], g["remaining"], g["total"]) for g in data["goods_summary"]], [("키링", 2, 2)])
+
     def test_received_filter_lists_latest_processed_first(self) -> None:
         self.excel.mark_order_received("ORDER-002", "2026-11-29 09:00:00")
         self.excel.mark_order_received("ORDER-001", "2026-11-28 12:00:00")

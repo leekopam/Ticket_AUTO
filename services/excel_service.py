@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 
 from openpyxl import load_workbook
 
-from models.order_model import NEEDS_CHECK_STATUS, Order
+from models.order_model import APP_ORDER_STATUSES, Order
 from project_paths import ensure_managed_data_file, resolve_project_path
 
 
@@ -31,8 +31,6 @@ ORDER_STATUS_HEADER = "주문상태"
 SOURCE_PROGRESS_STATUS_HEADER = "진행상태"
 PROCESSING_TIME_HEADER = "처리시간"
 META_SHEET = "_meta"
-# 앱이 주문상태 열에 쓰는 값 — 처리 기록 초기화·명단 교체 복원이 같은 기준을 쓴다
-APP_ORDER_STATUSES = frozenset({"거래종료", NEEDS_CHECK_STATUS})
 OPERATIONS_SHEET = "_operations"
 OPERATION_HEADERS = (
     "request_id",
@@ -112,6 +110,9 @@ class _OrderColumns:
             received_at=self.text(row, self.received),
             processing_time=self.text(row, self.processing_time),
             order_status=self.service._resolve_order_status(row, self.status, self.progress_status),
+            # 결제 상태는 위치폼 원본 '진행상태'에서만 읽는다. '주문상태'는 거래 진행(거래중·거래종료)이라 결제 판단에 쓰지 않는다.
+            payment_status=self.text(row, self.progress_status),
+            payment_status_known=bool(self.progress_status),
         )
 
 

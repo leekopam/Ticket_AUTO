@@ -5,6 +5,7 @@ RECEIVED = "received"
 ALREADY_PROCESSED = "already_processed"
 NOT_FOUND = "not_found"
 CANCELLED = "cancelled"
+NOT_PAID = "not_paid"
 NEEDS_CHECK = "needs_check"
 FAILED = "failed"
 
@@ -15,6 +16,7 @@ PHONE_STATE = {
     NEEDS_CHECK: "needs_reconciliation",
     NOT_FOUND: "failed",
     CANCELLED: "failed",
+    NOT_PAID: "failed",
     FAILED: "failed",
 }
 
@@ -27,6 +29,7 @@ def classify_scan_outcome(
     received_before: bool,
     missing: bool,
     cancelled: bool,
+    not_paid: bool,
     uncertain: bool,
 ) -> str:
     """처리가 끝난 뒤의 상태로 결과를 정한다.
@@ -41,4 +44,6 @@ def classify_scan_outcome(
         return NOT_FOUND
     if cancelled:
         return CANCELLED
+    if not_paid:
+        return NOT_PAID
     return NEEDS_CHECK if order_found and uncertain else FAILED

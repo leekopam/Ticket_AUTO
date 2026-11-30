@@ -703,6 +703,8 @@ def create_api_v1_app(
         status_text = order.order_status or ""
         if order.is_cancelled:
             return _error("rejected", "ORDER_CANCELLED", "취소된 주문입니다.")
+        if not order.is_eligible:
+            return _error("rejected", "ORDER_NOT_PAID", "결제 완료가 아닌 주문입니다.")
         if RECONCILE_MARKER in status_text:
             return _error("rejected", "NEEDS_RECONCILIATION", "확인이 필요한 주문입니다. PC에서 상태를 먼저 대조해주세요.")
         if order.is_received:

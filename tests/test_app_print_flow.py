@@ -476,6 +476,24 @@ class AppPrintFlowTest(unittest.TestCase):
             with self.subTest(raw_status=raw_status):
                 self._assert_cancelled_order_is_blocked(raw_status)
 
+    def test_unpaid_order_is_not_received_and_reports_reason(self) -> None:
+        # PRD F05: 결제완료가 아닌 주문은 자동 수령하지 않는다
+        order = Order(order_number="ORDER-001", name="홍길동", phone="010", seat="A-1", goods=[],
+                      payment_status="입금대기", payment_status_known=True)
+        order_vm = _FakeOrderViewModel(order=order)
+        app = _build_app_with_order_vm(order_vm)
+        app._begin_scan_tracking()
+        with patch("main.print_order_receipt") as print_mock, patch.object(app, "_play_scan_success_sound"):
+            app._process_resolved_qr(
+                "https://witchform.com/qrcode_link.php?a=1",
+                BrowserResolveResult(ok=True, status_code=302, location="/x"),
+                allow_auth_retry=False,
+            )
+        self.assertEqual((order_vm.open_calls, order_vm.complete_calls, order_vm.mark_calls), (0, 0, 0))
+        print_mock.assert_not_called()
+        self.assertTrue(app._scan_order_unpaid)
+        self.assertIn("결제 완료가 아닌 주문", app._scanner_view.status_message)
+
     def test_load_order_missing_reports_error_without_side_effects(self) -> None:
         order = Order(order_number="ORDER-001", name="홍길동", phone="010", seat="A-1", goods=[])
         order_vm = _FakeOrderViewModel(order=order, load_result=None)

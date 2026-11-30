@@ -750,3 +750,23 @@ def test_cancelled_and_refunded_orders_are_hidden_from_phone_lists(tmp_path: Pat
     assert "GGGG7777_HHHH8888" not in str(searched) and "CCCC3333_DDDD4444" not in str(searched)
     refund = client.post("/v1/actions", json={"request_id": "r-refund", "order_id": "GGGG7777_HHHH8888", "action": "receipt", "dataset_generation": ""}, headers=_auth(token)).json()
     assert refund["error"]["code"] == "ORDER_CANCELLED"
+
+
+def test_unpaid_order_rejected_and_hidden_from_phone(tmp_path: Path):
+    """PRD F05: 진행상태가 결제완료가 아닌 주문은 휴대폰 목록에서 빠지고 수령 요청도 거절된다."""
+    data = tmp_path / "data.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "주문목록"
+    ws.append(["주문번호", "주문자명", "주문자연락처", "진행상태", "[상품1]티켓"])
+    ws.append(["PAID0001_AAAA0001", "가", "010-1", "결제완료", 1])
+    ws.append(["WAIT0001_AAAA0001", "나", "010-2", "입금대기", 1])
+    wb.save(data)
+    pairing = PairingService(str(tmp_path / "devices.json"))
+    client = TestClient(create_api_v1_app(ExcelService(str(data)), pairing))
+    token = _pair_device({"pairing": pairing, "client": client})
+    listed = {o["order_number"] for o in client.get("/v1/orders", headers=_auth(token)).json()["orders"]}
+    assert listed == {"PAID0001_AAAA0001"}
+    res = client.post("/v1/actions", json={"request_id": "r-wait", "order_id": "WAIT0001_AAAA0001",
+                                           "action": "receipt", "dataset_generation": ""}, headers=_auth(token)).json()
+    assert res["error"]["code"] == "ORDER_NOT_PAID"

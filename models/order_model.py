@@ -7,6 +7,10 @@ from dataclasses import dataclass, field
 CANCELLED_STATUS_KEYWORDS = ("취소", "환불")
 # 위치폼 처리 여부를 모르는 주문에 앱이 남기는 주문상태(PRD F24). PC 담당자가 확정할 때까지 다시 처리하지 않는다.
 NEEDS_CHECK_STATUS = "확인필요"
+# 앱이 주문상태 열에 쓰는 값 — 원본 결제 상태가 아니다(처리 기록 초기화·명단 교체 복원도 같은 기준)
+APP_ORDER_STATUSES = frozenset({"거래종료", NEEDS_CHECK_STATUS})
+# 수령 대상인 원본 진행상태(PRD F05). 이 밖의 값·빈 값은 결제 완료로 보지 않는다.
+PAID_STATUS = "결제완료"
 
 
 @dataclass
@@ -22,6 +26,9 @@ class Order:
     received_at: str = ""
     processing_time: str = ""
     order_status: str = ""
+    # 원본 결제 상태(명단의 진행상태). 진행상태 열이 없는 명단은 known=False로 취소·환불만 거른다.
+    payment_status: str = ""
+    payment_status_known: bool = False
 
     @property
     def goods_display(self) -> str:
@@ -40,6 +47,15 @@ class Order:
         return any(keyword in status for keyword in CANCELLED_STATUS_KEYWORDS)
 
     @property
+    def is_eligible(self) -> bool:
+        """정상 결제가 끝난 수령 대상인지(PRD F04·F05) — 기본 목록·집계·자동 수령에 쓴다."""
+        if self.is_cancelled:
+            return False
+        if not self.payment_status_known:
+            return True
+        return (self.payment_status or "").strip() == PAID_STATUS
+
+    @property
     def needs_check(self) -> bool:
         """처리 결과 확인이 필요한 주문인지(PC 확정 전까지 재처리 차단)."""
         return NEEDS_CHECK_STATUS in (self.order_status or "")
@@ -51,5 +67,5 @@ class Order:
 
 
 def active_orders(orders: list[Order] | None) -> list[Order]:
-    """기본 운영 목록·집계 대상 주문 — 취소·환불 주문을 뺀다(PRD F04)."""
-    return [order for order in orders or [] if not order.is_cancelled]
+    """기본 운영 목록·집계 대상 주문 — 결제완료가 아니거나 취소·환불된 주문을 뺀다(PRD F04·F05)."""
+    return [order for order in orders or [] if order.is_eligible]
