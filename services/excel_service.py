@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import json
+import logging
 import os
 import re
 import shutil
@@ -20,6 +21,8 @@ from openpyxl import load_workbook
 from models.order_model import Order
 from project_paths import ensure_managed_data_file, resolve_project_path
 
+
+logger = logging.getLogger(__name__)
 
 PRODUCT_HEADER_RE = re.compile(r"^\[상품(\d+)\]")
 RECEIPT_HEADER = "수령확인"
@@ -185,6 +188,8 @@ class ExcelService:
         with self._snapshot_lock:
             self._snapshot_key = key
             self._snapshot = snapshot
+        # 파일이 바뀌어 다시 읽은 때만 남긴다(캐시 적중은 남기지 않음) — 오래된 내용 판정 추적용
+        logger.debug("명단 다시 읽음 key=%s rows=%d", key, len(snapshot.rows))
         return snapshot
 
     def has_order_column(self) -> bool:

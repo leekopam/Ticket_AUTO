@@ -701,6 +701,10 @@ class Application:
                     self._enter_processing()
                     self._process_qr(phone_scan.qr_url, allow_auth_retry=True)
                     judged = self._judge_scan_outcome()
+                    logger.info(
+                        "휴대폰 스캔 결과 order=%s outcome=%s was_received=%s",
+                        judged["order_id"], judged["outcome"], self._scan_was_received,
+                    )
                     phone_scan.result = {
                         "state": PHONE_STATE[judged["outcome"]],
                         "order_id": judged["order_id"] if self._last_scan_order else "",
@@ -834,6 +838,12 @@ class Application:
             self._scan_order_missing = parse_result.order_number or "주문번호 없음"
             self._enter_error(f"주문번호를 찾을 수 없습니다: {parse_result.order_number}")
             return
+
+        # 결함 4(같은 주문 재스캔이 드물게 '처리'로 나옴) 재발 시 원인 추적용: 스캔 시점에 읽은 주문 상태
+        logger.info(
+            "스캔 주문 조회 order=%s received=%s status=%s",
+            order.order_number, order.is_received, order.order_status,
+        )
 
         if order.is_cancelled:
             self._scan_order_cancelled = True
