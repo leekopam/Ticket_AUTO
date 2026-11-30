@@ -22,7 +22,7 @@ test('연결 화면이 서버·품질·휴대폰 영역을 보여 주고 위험 
 
     // 전체 차단: 기기가 있으면 확인 창이 떠야 하고, 취소하면 아무것도 바뀌지 않는다. 없으면 안내만 한다.
     await page.locator('.net-options summary').click();
-    const deviceCount = await page.locator('#device-list > details').count();
+    const deviceCount = await page.locator('#device-list > .device-card').count();
     await page.locator('#block-all').click();
     if (deviceCount > 0) {
       const dialog = page.locator('dialog.confirm-dialog');

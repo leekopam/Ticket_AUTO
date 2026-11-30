@@ -4,14 +4,17 @@ import { createHeader } from '../lib/header.js';
 
 const REFRESH_MS = 3000; // 승인 요청은 휴대폰 API로 들어와 알림이 없으므로 기존 Flet 탭과 같은 주기로 다시 조회
 const FILTERS = [['all', '전체'], ['online', '연결됨'], ['offline', '연결 끊김'], ['revoked', '차단됨']];
+const QUALITY_REFRESH_MS = 1000; // 인터넷 품질은 변화를 바로 보도록 1초마다 잰다(앞 측정이 끝나야 다음 측정)
 const QUALITY_STATUS_CLASS = { good: 'is-online', warn: 'is-warning', poor: 'is-danger', unreachable: 'is-danger' };
+const DEVICE_STATUS_CLASS = { online: 'is-online', revoked: 'is-danger' };
 
 let cleanup = [];
 
 export function mount(root, { api, store }) {
   const header = createHeader({ title: '연결', store });
   const status = el('p', { id: 'device-status', role: 'status' });
-  const view = { state: null, query: '', filter: 'all', paused: false, openId: null };
+  // 목록은 3초마다 다시 그리므로 펼친 이름 변경·처리 이력과 입력 중인 값을 기기 ID로 보존한다
+  const view = { state: null, query: '', filter: 'all', paused: false, renameId: null, renameDraft: '', historyId: null, historyItems: null, historyText: '' };
 
   // ── PC 서버 ──
   const serverState = el('span', { className: 'network-status' });
@@ -109,7 +112,7 @@ export function mount(root, { api, store }) {
     issueButton.disabled = false;
   }
 
-  // 자동 측정은 3초마다(기존 앱과 같음). 앞 측정이 끝나기 전에는 겹쳐 재지 않고, 자동일 때는 '확인 중'으로 깜박이지 않는다.
+  // 자동 측정은 1초마다. 앞 측정이 끝나기 전에는 겹쳐 재지 않고, 자동일 때는 '확인 중'으로 깜박이지 않는다.
   async function measureQuality({ auto = false } = {}) {
     if (view.measuring) return;
     view.measuring = true;
@@ -147,50 +150,107 @@ export function mount(root, { api, store }) {
     measureQuality({ auto: true });
   }
 
+  // 휴대폰 한 대 = 한 장의 카드. 연결 상태·품질·작업 버튼을 펼치지 않아도 바로 보이게 한다.
   function deviceEntry(device) {
-    const entry = el('details', { dataset: { id: device.record_id }, open: device.record_id === view.openId });
-    entry.addEventListener('toggle', () => { view.openId = entry.open ? device.record_id : (view.openId === device.record_id ? null : view.openId); });
-    const summary = el('summary', {}, `${device.display_name} · ${device.status_text}`);
-    const quality = device.status_key === 'online' ? `응답 ${device.rtt_text} ms · 누락 ${device.missed_text}회` : device.quality_label;
-    const detail = el('p', { className: 'info' }, `마지막 활동 ${device.last_activity_text} · ${quality} · ${device.processed_text}`);
-    const name = el('input', { className: 'input', maxLength: 20, value: device.display_name, 'aria-label': `${device.display_name} 이름` });
-    const path = (action) => `/setup/devices/${encodeURIComponent(device.record_id)}/${action}`;
-    const tools = el('div', { className: 'net-tools' }, name,
-      button('이름 저장', () => act(path('rename'), '', { alias: name.value })));
-    if (device.can_disconnect) tools.append(button('연결 해제', async () => {
+    const id = device.record_id;
+    const path = (action) => `/setup/devices/${encodeURIComponent(id)}/${action}`;
+    const action = (label, key, onclick) => button(label, onclick, { className: 'btn secondary small', dataset: { action: key }, 'aria-label': `${device.display_name} ${label}` });
+    const isOnline = device.status_key === 'online';
+    // 끊김·차단 기기의 품질 라벨('연결 없음'·'차단됨')은 상태 배지와 겹치므로 연결된 기기만 품질을 붙인다
+    const quality = isOnline ? el('span', { className: `network-status ${QUALITY_STATUS_CLASS[device.quality_key] || ''}` }, `${device.quality_label} · 응답 ${device.rtt_text} ms · 누락 ${device.missed_text}회`) : null;
+    const sameName = device.reported_name === '-' || device.reported_name === device.display_name;
+
+    const info = el('div', { className: 'device-info' },
+      el('div', { className: 'device-name' }, el('strong', {}, device.display_name), sameName ? null : el('span', { className: 'info' }, device.reported_name)),
+      el('div', { className: 'device-badges' },
+        el('span', { className: `network-status ${DEVICE_STATUS_CLASS[device.status_key] || ''}` }, device.status_text),
+        quality),
+      el('p', { className: 'info' }, `마지막 활동 ${device.last_activity_text} · ${device.processed_text}`));
+
+    const actions = el('div', { className: 'device-actions' },
+      action('이름 변경', 'rename', () => toggleRename(device)),
+      action(view.historyId === id ? '이력 닫기' : '처리 이력', 'history', () => toggleHistory(id)));
+    if (device.can_disconnect) actions.append(action('연결 해제', 'disconnect', async () => {
       if (await confirmAction({ title: '연결 해제', detail: `${device.display_name}의 연결을 끊어요. 휴대폰이 다시 접속하면 자동으로 이어져요.`, confirmLabel: '연결 해제' })) await act(path('disconnect'), '');
     }));
-    if (device.can_unblock) tools.append(button('차단 해제', () => act(path('unblock'), '')));
-    if (device.can_revoke) tools.append(button('차단', async () => {
+    if (device.can_unblock) actions.append(action('차단 해제', 'unblock', () => act(path('unblock'), '')));
+    if (device.can_revoke) actions.append(action('차단', 'block', async () => {
       if (await confirmAction({ title: '차단', detail: `${device.display_name}의 연결 요청을 차단해요.`, confirmLabel: '차단', danger: true })) await act(path('block'), '');
     }));
-    tools.append(button('등록 제거', async () => {
+    actions.append(action('등록 제거', 'forget', async () => {
       if (await confirmAction({ title: '등록 제거', detail: '다시 사용하려면 연결 QR을 스캔해 승인받아야 해요.', confirmLabel: '등록 제거', danger: true })) await act(path('forget'), '');
     }));
-    // 처리 이력: 건마다 시각·주문·주문자와 그 휴대폰이 내준 입장권·상품 구성(기존 앱과 같음)
-    const historyBox = el('div', { className: 'info device-history' });
-    tools.append(button('처리 이력 보기', async () => {
-      historyBox.textContent = '불러오는 중';
-      try {
-        const { items } = await api.get(`/setup/devices/${encodeURIComponent(device.record_id)}/history`);
-        if (!items.length) { historyBox.textContent = '이 기기의 처리 이력 없음'; return; }
-        historyBox.replaceChildren(el('ul', {}, items.map((i) => {
-          const contents = [...i.ticket_items, ...i.goods_items].join(' · ');
-          return el('li', {}, `${i.time_text} · ${i.order_id} · ${i.customer_name}`, contents ? el('span', { className: 'history-goods' }, contents) : null);
-        })));
-      } catch (error) {
-        historyBox.textContent = error.message;
-      }
-    }));
-    entry.append(summary, detail, tools, historyBox);
-    return entry;
+
+    const card = el('article', { className: 'device-card', dataset: { id, status: device.status_key }, 'aria-label': `${device.display_name} ${device.status_text}` }, info, actions);
+    if (view.renameId === id) card.append(renameForm(device, path('rename')));
+    if (view.historyId === id) card.append(historyBox());
+    return card;
+  }
+
+  function toggleRename(device) {
+    const id = device.record_id;
+    view.renameId = view.renameId === id ? null : id;
+    view.renameDraft = device.display_name;
+    drawDevices();
+    focusDevice(id, view.renameId ? 'rename-input' : 'rename');
+  }
+
+  function renameForm(device, renamePath) {
+    const close = () => { view.renameId = null; drawDevices(); focusDevice(device.record_id, 'rename'); };
+    const name = el('input', { className: 'input', maxLength: 20, value: view.renameDraft, 'aria-label': `${device.display_name} 새 이름`, dataset: { action: 'rename-input' } });
+    name.addEventListener('input', () => { view.renameDraft = name.value; });
+    const form = el('form', { className: 'net-tools device-rename' }, name,
+      el('button', { className: 'btn primary small', type: 'submit' }, '저장'),
+      button('취소', close, { className: 'btn secondary small' }));
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (await act(renamePath, '', { alias: name.value })) { view.renameId = null; drawDevices(); }
+    });
+    form.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(); });
+    return form;
+  }
+
+  // 처리 이력: 건마다 시각·주문·주문자와 그 휴대폰이 내준 입장권·상품 구성(기존 앱과 같음)
+  function historyBox() {
+    const box = el('div', { className: 'info device-history', 'aria-live': 'polite' });
+    if (!view.historyItems) { box.textContent = view.historyText; return box; }
+    if (!view.historyItems.length) { box.textContent = '이 기기의 처리 이력 없음'; return box; }
+    box.append(el('ul', {}, view.historyItems.map((i) => {
+      const contents = [...i.ticket_items, ...i.goods_items].join(' · ');
+      return el('li', {}, `${i.time_text} · ${i.order_id} · ${i.customer_name}`, contents ? el('span', { className: 'history-goods' }, contents) : null);
+    })));
+    return box;
+  }
+
+  async function toggleHistory(id) {
+    if (view.historyId === id) { view.historyId = null; drawDevices(); focusDevice(id, 'history'); return; }
+    Object.assign(view, { historyId: id, historyItems: null, historyText: '불러오는 중' });
+    drawDevices();
+    focusDevice(id, 'history');
+    try {
+      const { items } = await api.get(`/setup/devices/${encodeURIComponent(id)}/history`);
+      if (view.historyId === id) view.historyItems = items;
+    } catch (error) {
+      if (view.historyId === id) view.historyText = error.message;
+    }
+    if (view.historyId === id) drawDevices();
+  }
+
+  function focusDevice(id, key) {
+    const card = [...deviceList.children].find((c) => c.dataset.id === id);
+    card?.querySelector(`[data-action="${key}"]`)?.focus();
   }
 
   function drawDevices() {
     const devices = view.state?.devices || [];
     const shown = devices.filter((d) => (view.filter === 'all' || d.status_key === view.filter)
       && (!view.query || d.display_name.toLowerCase().includes(view.query) || d.reported_name.toLowerCase().includes(view.query)));
+    // 다시 그려도 키보드 초점이 있던 버튼으로 돌아가게 한다
+    const focused = deviceList.contains(document.activeElement) ? document.activeElement : null;
+    const focusId = focused?.closest('.device-card')?.dataset.id;
+    const focusAction = focused?.dataset.action;
     deviceList.replaceChildren(...shown.map(deviceEntry));
+    if (focusId && focusAction) focusDevice(focusId, focusAction);
     deviceList.dataset.empty = devices.length ? '일치하는 휴대폰이 없어요. 검색·필터를 초기화해 보세요.' : '등록된 휴대폰이 없어요. 연결 QR을 발급해 휴대폰을 연결하세요.';
     resetFilter.hidden = !(view.query || view.filter !== 'all');
   }
@@ -239,8 +299,8 @@ export function mount(root, { api, store }) {
   }
 
   // 이름 입력 중이거나 확인 창이 열려 있으면 이번 갱신을 건너뛰어 입력을 보존한다.
+  const qualityTimer = setInterval(autoMeasureQuality, QUALITY_REFRESH_MS);
   const timer = setInterval(() => {
-    autoMeasureQuality();
     if (view.paused) return;
     const editing = deviceList.contains(document.activeElement) && document.activeElement.matches('input');
     if (editing || document.querySelector('dialog[open]')) { drawRefreshLabel('입력 중이라 이번 갱신을 건너뜀'); return; }
@@ -248,7 +308,7 @@ export function mount(root, { api, store }) {
   }, REFRESH_MS);
   const offDevices = store.subscribe((_state, area) => { if (area === 'devicesChanged') refresh(); });
 
-  cleanup = [() => clearInterval(timer), offDevices, header.destroy];
+  cleanup = [() => clearInterval(timer), () => clearInterval(qualityTimer), offDevices, header.destroy];
   drawRefreshLabel();
   refresh();
 }

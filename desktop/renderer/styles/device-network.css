@@ -9,3 +9,16 @@ body.platform-mobile[data-mobile-theme=dark]{color-scheme:dark;--c-bg:#19212a;--
 .device-history .history-goods { display:block; color:var(--c-text-2); overflow-wrap:anywhere; }
 /* 기본 .input은 채움색 위 투명 테두리라 흰 바탕에서 입력칸으로 안 보인다. 검색·필터는 테두리로 입력 단서를 준다. */
 .net-tools .input { background:var(--c-surface); border:1px solid var(--c-line-strong); color:var(--c-text-1); }
+/* 등록된 휴대폰: 한 대씩 카드로 상태·품질·작업 버튼을 펼침 없이 바로 보여 준다 */
+#device-list { display:grid; gap:8px; }
+.device-card { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px 16px; align-items:center; padding:12px 16px; border:1px solid var(--c-line); border-radius:8px; background:var(--c-surface); }
+.device-card[data-status=offline], .device-card[data-status=revoked] { background:var(--c-bg); }
+.device-info { display:grid; gap:4px; min-width:0; }
+.device-name { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px; min-width:0; }
+.device-name strong { overflow-wrap:anywhere; }
+.device-badges { display:flex; flex-wrap:wrap; gap:4px 16px; }
+.device-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+.device-actions .btn, .device-rename .btn { min-height:36px; padding:6px 12px; font-size:var(--fs-sub); }
+.device-rename, .device-card .device-history { grid-column:1/-1; }
+.device-rename .input { flex:0 1 240px; }
+@media (max-width:760px) { .device-card { grid-template-columns:minmax(0,1fr); } .device-actions { justify-content:flex-start; } }
