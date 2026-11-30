@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -8,31 +9,52 @@ import sys
 _logger = logging.getLogger(__name__)
 
 
+DATA_DIR_ENV = "TICKET_AUTO_DATA_DIR"  # 설치본 데이터 폴더 지정(시험용 임시 폴더 등)
+APP_DATA_DIR_NAME = "Ticket_AUTO"
+# 설치본에서 사용자가 만든 데이터(명단·처리 기록·기기 등록·인증서·설정·로그)가 놓이는 하위 경로
+PORTABLE_DATA_ENTRIES = ("Resources", ".runtime", "data.xlsx", "templates", "sound")
+
+
+def _executable_dir() -> Path:
+    return Path(sys.executable).resolve().parent
+
+
 def _resolve_runtime_root() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
-    return Path(__file__).resolve().parent
+    """쓰기 가능한 데이터 루트. 설치본은 빌드 폴더 밖(%APPDATA%/Ticket_AUTO)에 둔다.
 
-
-def _resolve_bundle_root(runtime_root: Path) -> Path:
+    빌드 폴더(resources/backend)는 재빌드·업데이트 때 통째로 교체되므로 데이터를 두면 사라진다.
+    """
     if not getattr(sys, "frozen", False):
-        return runtime_root
+        return Path(__file__).resolve().parent
+    override = os.environ.get(DATA_DIR_ENV, "").strip()
+    if override:
+        return Path(override).expanduser().resolve()
+    appdata = os.environ.get("APPDATA", "").strip()
+    if appdata:
+        return Path(appdata) / APP_DATA_DIR_NAME
+    return Path.home() / "AppData" / "Roaming" / APP_DATA_DIR_NAME
+
+
+def _resolve_bundle_root(exe_dir: Path) -> Path:
+    """번들된 읽기 전용 자원(소리·서식) 위치. 설치본은 실행 파일 폴더 기준."""
+    if not getattr(sys, "frozen", False):
+        return Path(__file__).resolve().parent
 
     candidates: list[Path] = []
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
         candidates.append(Path(meipass))
-    candidates.append(runtime_root / "_internal")
-    candidates.append(runtime_root)
+    candidates.append(exe_dir / "_internal")
+    candidates.append(exe_dir)
 
     for candidate in candidates:
         if (candidate / "Resources").exists():
             return candidate
-    return runtime_root
+    return exe_dir
 
 
 PROJECT_ROOT = _resolve_runtime_root()
-BUNDLE_ROOT = _resolve_bundle_root(PROJECT_ROOT)
+BUNDLE_ROOT = _resolve_bundle_root(_executable_dir())
 RESOURCE_DATA_DIR = Path("Resources") / "data"
 RESOURCE_DATA_FILE = RESOURCE_DATA_DIR / "data.xlsx"
 RESOURCE_SOUND_DIR = Path("Resources") / "sound"
@@ -263,3 +285,35 @@ def copy_data_file_to_managed_location(src_path: str | Path) -> Path:
             f"파일 접근 권한을 확인해주세요. (오류: {exc})"
         ) from exc
     return target
+
+
+def migrate_portable_data(legacy_root: Path, data_root: Path) -> list[str]:
+    """예전 설치본(실행 파일 옆 폴더)에 남은 데이터를 새 데이터 폴더로 한 번 옮겨 복사한다.
+
+    새 폴더에 이미 같은 항목이 있으면 건드리지 않는다(덮어쓰기로 인한 손실 방지). 원본은 지우지 않는다.
+    """
+    if legacy_root.resolve() == data_root.resolve():
+        return []
+    copied: list[str] = []
+    for name in PORTABLE_DATA_ENTRIES:
+        source = legacy_root / name
+        target = data_root / name
+        if not source.exists() or target.exists():
+            continue
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if source.is_dir():
+                shutil.copytree(source, target)
+            else:
+                shutil.copy2(source, target)
+            copied.append(name)
+        except OSError as exc:
+            _logger.warning("예전 데이터 복사 실패 src=%s dst=%s error=%s", source, target, exc)
+    return copied
+
+
+def migrate_frozen_portable_data() -> list[str]:
+    """설치본 시작 시 예전 위치의 데이터를 새 데이터 폴더로 옮긴다. 개발 실행에서는 하지 않는다."""
+    if not getattr(sys, "frozen", False):
+        return []
+    return migrate_portable_data(_executable_dir(), PROJECT_ROOT)

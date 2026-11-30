@@ -80,3 +80,58 @@ class ProjectPathsDataFileTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FrozenDataRootTest(unittest.TestCase):
+    """설치본 데이터 폴더는 빌드 폴더 밖이어야 재빌드·업데이트 때 명단·기록·기기 등록이 남는다."""
+
+    def _frozen_root(self, exe_dir: Path, env: dict[str, str]) -> Path:
+        import project_paths
+
+        with patch.object(project_paths.sys, "frozen", True, create=True), \
+                patch.object(project_paths.sys, "executable", str(exe_dir / "ticket_backend.exe")), \
+                patch.dict(project_paths.os.environ, env, clear=True):
+            return project_paths._resolve_runtime_root()
+
+    def test_frozen_root_is_appdata_not_executable_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            exe_dir = Path(tmpdir) / "win-unpacked" / "resources" / "backend"
+            appdata = Path(tmpdir) / "Roaming"
+            root = self._frozen_root(exe_dir, {"APPDATA": str(appdata)})
+            self.assertEqual(root, appdata / "Ticket_AUTO")
+            self.assertNotEqual(root, exe_dir)
+
+    def test_frozen_root_follows_override_env(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            override = Path(tmpdir) / "smoke-data"
+            root = self._frozen_root(Path(tmpdir) / "exe", {"APPDATA": tmpdir, "TICKET_AUTO_DATA_DIR": str(override)})
+            self.assertEqual(root, override.resolve())
+
+
+class PortableDataMigrationTest(unittest.TestCase):
+    def test_copies_legacy_data_once_without_overwriting(self) -> None:
+        from project_paths import migrate_portable_data
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            legacy = Path(tmpdir) / "backend"
+            data_root = Path(tmpdir) / "Ticket_AUTO"
+            (legacy / "Resources" / "data").mkdir(parents=True)
+            (legacy / "Resources" / "data" / "data.xlsx").write_bytes(b"roster")
+            (legacy / ".runtime" / "api_cert").mkdir(parents=True)
+            (legacy / ".runtime" / "api_devices.json").write_text("{}", encoding="utf-8")
+
+            copied = migrate_portable_data(legacy, data_root)
+            self.assertEqual(sorted(copied), [".runtime", "Resources"])
+            self.assertEqual((data_root / "Resources" / "data" / "data.xlsx").read_bytes(), b"roster")
+            self.assertTrue((data_root / ".runtime" / "api_devices.json").exists())
+            self.assertTrue((legacy / "Resources" / "data" / "data.xlsx").exists())  # 원본 보존
+
+            (legacy / "Resources" / "data" / "data.xlsx").write_bytes(b"older")
+            self.assertEqual(migrate_portable_data(legacy, data_root), [])
+            self.assertEqual((data_root / "Resources" / "data" / "data.xlsx").read_bytes(), b"roster")
+
+    def test_same_folder_is_noop(self) -> None:
+        from project_paths import migrate_portable_data
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self.assertEqual(migrate_portable_data(Path(tmpdir), Path(tmpdir)), [])
