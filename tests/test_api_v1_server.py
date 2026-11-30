@@ -646,6 +646,57 @@ def test_scan_after_terminal_reruns_normally(tmp_path: Path):
     assert calls == [qr_url, qr_url]
 
 
+def test_rescan_right_after_terminal_is_not_coalesced_while_log_write_is_slow(tmp_path: Path):
+    """결함 4: 종결 직후(작업 기록 저장 중) 같은 QR 재스캔이 첫 요청에 귀속돼 '처리'를 다시 받던 회귀.
+
+    종결 상태는 메모리에 먼저 보이지만 '진행 중' 표시는 xlsx 기록 저장 뒤에 지워져, 그 사이 재스캔이 묶였다.
+    """
+    data = tmp_path / "data.xlsx"
+    _make_orders_xlsx(data)
+    excel = ExcelService(str(data))
+    pairing = PairingService(str(tmp_path / "devices.json"))
+    calls: list[str] = []
+
+    def handle_scan(qr_url: str) -> dict[str, str]:
+        calls.append(qr_url)
+        state = "succeeded" if len(calls) == 1 else "already_processed"
+        return {"state": state, "order_id": "AAAA1111_BBBB2222", "message": state}
+
+    release = threading.Event()
+    original_update = excel.update_operation
+
+    def slow_update(request_id: str, updates: dict[str, str]) -> bool:
+        if updates.get("state") in ("succeeded", "already_processed"):
+            release.wait(timeout=5)  # 종결 기록 저장이 오래 걸리는 상황
+        return original_update(request_id, updates)
+
+    excel.update_operation = slow_update
+    env = {"client": TestClient(create_api_v1_app(excel, pairing, scan_handler=handle_scan)), "pairing": pairing}
+    token = _pair_device(env)
+    qr_url = "https://witchform.com/qrcode_link.php?opaque=race"
+
+    def scan_until_terminal() -> dict:
+        rid = str(uuid.uuid4())
+        env["client"].post("/v1/scan", json={"request_id": rid, "qr_url": qr_url}, headers=_auth(token))
+        for _ in range(200):
+            result = env["client"].get(f"/v1/actions/{rid}", headers=_auth(token)).json()
+            if result["state"] not in ("accepted", "in_progress"):
+                return result
+            time.sleep(0.02)
+        return result
+
+    first = scan_until_terminal()  # 종결 기록 저장은 아직 막혀 있다
+    assert first["state"] == "succeeded"
+    second_holder: dict = {}
+    worker = threading.Thread(target=lambda: second_holder.update(scan_until_terminal()))
+    worker.start()
+    time.sleep(0.3)
+    release.set()
+    worker.join(timeout=10)
+    assert second_holder.get("state") == "already_processed"
+    assert calls == [qr_url, qr_url]
+
+
 def test_missing_roster_returns_clear_error_instead_of_500(tmp_path: Path):
     # 새로 설치한 PC에서 명단 파일을 아직 고르지 않으면 휴대폰이 500을 받아 '서버에 연결할 수 없습니다'로 보이던 회귀
     pairing = PairingService(str(tmp_path / "devices.json"))
