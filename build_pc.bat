@@ -1,5 +1,5 @@
 @echo off
-rem Ticket_AUTO PC build (Electron) -- creates desktop\dist\win-unpacked\Ticket_AUTO.exe
+rem Ticket_AUTO PC build (Electron) -- creates release\Ticket_AUTO-Setup-<version>.exe (installer)
 rem 1) backend: scripts\build\build_windows.ps1 + ticket_backend.spec (venv, deps, tests, PyInstaller)
 rem 2) Electron: npm run dist (copies dist\ticket_backend into resources\backend)
 rem Options are passed to step 1 (e.g. -SkipTests, -SkipDependencyInstall).
@@ -29,9 +29,14 @@ set "TICKET_AUTO_DATA_DIR=%~dp0desktop\dist\selfcheck-data"
 set "SELFCHECK_RESULT=%errorlevel%"
 set "TICKET_AUTO_DATA_DIR="
 if not "%SELFCHECK_RESULT%"=="0" goto fail
+rem 4) deliverable: only the installer goes to release\ (older installers there are replaced)
+if not exist "release" mkdir "release"
+del /q "release\Ticket_AUTO-Setup-*.exe" 2>nul
+copy /y "desktop\dist\Ticket_AUTO-Setup-*.exe" "release\" >nul
+if errorlevel 1 goto fail
 rem Explorer keeps the old icon of an overwritten exe in memory; tell it to reload (failure is not fatal)
 powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\build\refresh_shell_icon.ps1" -Path "desktop\dist\win-unpacked\Ticket_AUTO.exe"
-echo [OK] PC build done: desktop\dist\win-unpacked\Ticket_AUTO.exe
+for %%F in ("release\Ticket_AUTO-Setup-*.exe") do echo [OK] PC installer: %%~fF
 exit /b 0
 
 :fail
