@@ -169,6 +169,26 @@ class ScanApiTest(unittest.TestCase):
         bad = self.client.post("/local/v1/scan/roster", headers=HEADERS, params={"name": "a.csv"}, content=b"x")
         self.assertEqual(bad.status_code, 415)
 
+    def test_roster_replace_keeps_needs_check_time_and_processing_device(self) -> None:
+        # PRD F03·F28: 준비 단계 명단 교체도 현재 행사 기록(확인필요 차단·처리 시각·처리 기기)을 보존한다
+        excel = ExcelService(str(self.data_path))
+        excel.ensure_app_columns()
+        self.assertTrue(excel.mark_order_status("ORDER-002", "확인필요"))
+        self.assertTrue(excel.mark_order_processing_time("ORDER-001", "2026-11-28 12:00:05"))
+        self.assertTrue(excel.append_operation({
+            "request_id": "r1", "order_id": "ORDER-001", "action": "scan_receipt", "device_id": "d1",
+            "device_name": "S24", "state": "succeeded", "result_json": "{}",
+            "created_at": "2026-11-28 12:00:00", "updated_at": "2026-11-28 12:00:05",
+        }))
+        new = _roster_bytes([("ORDER-001", "김하늘", ""), ("ORDER-002", "박서준", ""), ("ORDER-003", "이도윤", "")])
+        response = self.client.post("/local/v1/scan/roster", headers=HEADERS, params={"name": "new.xlsx"}, content=new)
+        self.assertEqual(response.status_code, 200, response.text)
+        after = ExcelService(str(self.data_path))
+        self.assertTrue(after.find_order("ORDER-001").is_received)
+        self.assertEqual(after.find_order("ORDER-001").processing_time, "2026-11-28 12:00:05")
+        self.assertTrue(after.find_order("ORDER-002").needs_check)
+        self.assertEqual([op.get("device_name") for op in after.list_operations()], ["S24"])
+
     def test_new_install_without_roster_guides_selection_and_blocks_start(self) -> None:
         self.roster_path = Path(self._tmp.name) / "missing.xlsx"
         roster = self.client.get("/local/v1/scan", headers=HEADERS).json()["roster"]

@@ -3708,14 +3708,14 @@ class DashboardFletView:
 
             try:
                 # 교체 전에 현재 처리완료 상태 스냅샷 저장
-                received_snapshot = excel_service.get_received_status_map()
+                event_records = excel_service.get_event_records()
 
                 imported_path = copy_data_file_to_managed_location(source_path)
                 data_file_state["path"] = imported_path
                 excel_service.ensure_app_columns()
 
                 # 이전 파일의 처리완료 상태를 새 파일에 복원
-                restored_count = excel_service.bulk_restore_received_status(received_snapshot)
+                restored_count = excel_service.restore_event_records(event_records)
 
                 _refresh_ticket_product_option_panels()
                 last_search_signature["value"] = None
