@@ -426,13 +426,16 @@ class Application:
             not_paid=self._scan_order_unpaid,
             uncertain=self._scan_uncertain,
         )
-        return {
+        judged = {
             "outcome": outcome,
             "order_id": order.order_number if order else self._scan_order_missing,
             "name": order.name if order else "",
             "message": self._last_status_message,
-            "print_failed": self._scan_print_failed,
         }
+        if self._scan_print_failed:
+            # 처리는 됐고 영수증만 실패 — 있을 때만 붙여 기존 결과 형태를 유지한다
+            judged["print_failed"] = True
+        return judged
 
     def _emit_result(self, result: dict[str, str]) -> None:
         listener = getattr(self, "_result_listener", None)
@@ -712,9 +715,10 @@ class Application:
                         "state": PHONE_STATE[judged["outcome"]],
                         "order_id": judged["order_id"] if self._last_scan_order else "",
                         "message": judged["message"],
-                        # 처리는 됐고 영수증만 못 뽑은 경우 — 휴대폰이 '처리'와 함께 사유를 보인다(PRD F35)
-                        "print_failed": judged["print_failed"],
                     }
+                    if judged.get("print_failed"):
+                        # 처리는 됐고 영수증만 못 뽑은 경우 — 휴대폰이 '처리'와 함께 사유를 보인다(PRD F35)
+                        phone_scan.result["print_failed"] = True
                     self._emit_result(judged)
                 except Exception:
                     logger.exception("휴대폰 QR 처리 실패")

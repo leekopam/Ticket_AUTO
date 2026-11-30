@@ -55,7 +55,8 @@ class OfflineTicketFlowE2ETest(unittest.TestCase):
             self.assertGreater(printer.jobs[0].image.height, 0)
             self.assertLess(printer.jobs[0].image.convert("L").getextrema()[0], 255)
 
-    def test_printer_failure_rolls_back_excel_state_without_real_printer(self) -> None:
+    def test_printer_failure_keeps_receipt_without_real_printer(self) -> None:
+        # PRD F20: 출력만 실패하면 수령 상태·주문상태를 유지하고 사유만 알린다
         with tempfile.TemporaryDirectory() as temp_dir:
             data_path = Path(temp_dir) / "test_orders.xlsx"
             create_test_workbook(data_path)
@@ -77,13 +78,13 @@ class OfflineTicketFlowE2ETest(unittest.TestCase):
             http_get.assert_not_called()
             saved_order = ExcelService(str(data_path)).find_order(TEST_ORDER_NUMBER)
             self.assertIsNotNone(saved_order)
-            self.assertFalse(saved_order.is_received)
-            self.assertEqual(saved_order.order_status, "거래중")
-            self.assertEqual(app._state, app_main.AppState.ERROR)
-            self.assertIn("원복", scanner.status_message)
-            self.assertEqual(sound.success_count, 0)
+            self.assertTrue(saved_order.is_received)
+            self.assertEqual(saved_order.order_status, "거래종료")
+            self.assertEqual(app._state, app_main.AppState.READY)
+            self.assertIn("영수증 출력 실패", scanner.status_message)
+            self.assertTrue(app._scan_print_failed)
+            self.assertEqual(sound.success_count, 1)
             self.assertEqual(len(printer.jobs), 1)
-            record_metric("rollback_successes")
 
 
 if __name__ == "__main__":
