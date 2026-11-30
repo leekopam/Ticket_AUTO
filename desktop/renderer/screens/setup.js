@@ -50,7 +50,8 @@ export function mount(root, { api, store }) {
   const pauseButton = button('자동 갱신 일시중지', () => { view.paused = !view.paused; drawRefreshLabel(); if (!view.paused) refresh(); }, { id: 'toggle-device-refresh', 'aria-pressed': 'false' });
   const deviceList = el('div', { id: 'device-list' });
   const issueButton = button('휴대폰 연결 QR 발급', () => issueQr(), { id: 'issue-qr' });
-  const qrImage = el('img', { id: 'pair-code', alt: '휴대폰 연결 QR', width: 144, height: 144 });
+  // 연결 QR은 주소·인증서 지문이 들어가 73칸(버전 12)이라 칸당 4px(292px) 이상이어야 휴대폰이 읽는다
+  const qrImage = el('img', { id: 'pair-code', alt: '휴대폰 연결 QR', width: 292, height: 292 });
   const qrAddress = el('p', { className: 'info', id: 'pair-until' });
   const pairTicket = el('div', { id: 'pair-ticket', hidden: true }, qrImage, qrAddress);
   const approvals = el('div', { id: 'approval-list', 'aria-live': 'polite' });

@@ -35,6 +35,13 @@ test('연결 화면이 서버·품질·휴대폰 영역을 보여 주고 위험 
       await expect(page.locator('#device-status')).toHaveText('차단할 휴대폰이 없어요.');
     }
 
+    // 연결 QR은 73칸이라 280px 미만이면 휴대폰이 읽지 못한다(144px 회귀 방지). 서버를 켜지 않으므로 영역만 펼쳐 크기를 잰다.
+    const qrWidth = await page.evaluate(() => {
+      document.querySelector('#pair-ticket').hidden = false;
+      return document.querySelector('#pair-code').getBoundingClientRect().width;
+    });
+    expect(qrWidth).toBeGreaterThanOrEqual(280);
+
     await page.screenshot({ path: test.info().outputPath('setup-screen.png'), fullPage: true });
   } finally {
     await app.close();
