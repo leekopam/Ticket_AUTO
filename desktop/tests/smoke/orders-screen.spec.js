@@ -49,11 +49,16 @@ test('주문 검색 화면이 실제 명단을 보여 주고 검색·필터·상
       if (overflowing) await expect(page.locator('#goods-expand')).toBeVisible();
       else await expect(page.locator('#goods-expand')).toBeHidden();
     }
-    // 누가 처리했는지: 수령 완료 행마다 처리 기기(PC 또는 휴대폰 이름), 상세 맨 위에 '처리 기기 · 시각'
+    // 누가 처리했는지: 처리된 행마다 처리 기기(PC 또는 휴대폰 이름), 상세 맨 위에 '처리 기기 · 시각'
+    await expect(page.locator('[data-filter]')).toHaveText(['전체', '미처리', '처리']);
+    await page.locator('input[type=search]').fill(''); // 앞 단계의 없는 검색어를 지워야 처리된 행이 보인다
+    await expect(page.locator('#search-empty')).toBeHidden(); // 검색 반영(0.2초 지연)을 기다린 뒤 필터를 누른다
     await page.locator('[data-filter="received"]').click();
     await expect(page.locator('#order-list')).not.toHaveAttribute('aria-busy', 'true');
     const receivedRows = page.locator('#order-list .order-row');
+    // 실제 명단에 처리된 주문이 있을 때 확인(새 설치 PC처럼 처리 기록이 없으면 건너뜀)
     if (await receivedRows.count()) {
+      await expect(receivedRows.first().locator('.badge')).toHaveText('처리');
       await expect(receivedRows.first().locator('.row-device')).not.toHaveText('');
       await receivedRows.first().click();
       await expect(page.locator('#order-processed')).toHaveText(/^처리 .+/);

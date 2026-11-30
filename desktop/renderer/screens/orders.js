@@ -4,7 +4,8 @@ import { announce, button, confirmAction, el } from '../lib/dom.js';
 import { createHeader } from '../lib/header.js';
 
 const SEARCH_DEBOUNCE_MS = 200;
-const FILTERS = [['all', '전체'], ['pending', '미수령'], ['received', '수령 완료']];
+// 처리상태 이름(PRD F39): 미처리·처리
+const FILTERS = [['all', '전체'], ['pending', '미처리'], ['received', '처리']];
 
 let cleanup = [];
 
@@ -67,7 +68,7 @@ export function mount(root, { api, store }) {
   const remainingEmpty = el('p', { className: 'info', id: 'goods-remaining-empty', hidden: true }, '추가 구매 상품 없음');
   const expandButton = button('', () => setGoodsExpanded(!view.goodsExpanded), { id: 'goods-expand', className: 'btn secondary goods-expand', hidden: true, 'aria-expanded': 'false', 'aria-controls': 'goods-remaining-lines' });
   const remainingSection = el('section', { className: 'pc-paper order-goods-summary', id: 'goods-remaining', 'aria-labelledby': 'goods-summary-title' },
-    el('div', { className: 'order-goods-heading' }, el('h2', { className: 'h2', id: 'goods-summary-title' }, '상품별 수량'), el('span', { className: 'info' }, '미수령 수량'), expandButton),
+    el('div', { className: 'order-goods-heading' }, el('h2', { className: 'h2', id: 'goods-summary-title' }, '상품별 수량'), el('span', { className: 'info' }, '미처리 수량'), expandButton),
     remainingLines, remainingEmpty);
 
   function setGoodsExpanded(open) {
@@ -129,9 +130,9 @@ export function mount(root, { api, store }) {
     list.replaceChildren(...orders.map((o) => {
       const row = el('button', { className: 'order-row', type: 'button', dataset: { order: o.order_number }, 'aria-controls': 'result', 'aria-pressed': String(o.order_number === view.selected) },
         el('span', {}, el('strong', { className: 'row-name' }, o.name || '이름 없음'), el('small', { className: 'row-meta' }, o.order_number)),
-        // 수령 완료 주문은 누가 처리했는지(PC 또는 휴대폰 이름)를 배지 아래에 함께 보인다.
+        // 처리된 주문은 누가 처리했는지(PC 또는 휴대폰 이름)를 배지 아래에 함께 보인다.
         el('span', { className: 'row-status' },
-          el('span', { className: `badge ${o.received ? 'is-success' : ''}` }, o.received ? '수령 완료' : '미수령'),
+          el('span', { className: `badge ${o.received ? 'is-success' : ''}` }, o.received ? '처리' : '미처리'),
           o.received && o.device_text ? el('small', { className: 'row-device' }, o.device_text) : null));
       row.addEventListener('click', () => { view.selected = o.order_number; actionMessage.textContent = ''; drawList(); drawDetail(); });
       return row;
@@ -149,7 +150,7 @@ export function mount(root, { api, store }) {
     detailEmpty.hidden = Boolean(o);
     detailBody.hidden = !o;
     if (!o) return;
-    detailBadge.textContent = o.received ? '수령 완료' : '미수령';
+    detailBadge.textContent = o.received ? '처리' : '미처리';
     detailBadge.className = `badge ${o.received ? 'is-success' : ''}`;
     // 누가·언제 처리했는지를 상세 맨 위에 둔다(처리 내역 칸까지 내려가지 않아도 보이게)
     detailProcessed.hidden = !o.received;
@@ -158,7 +159,7 @@ export function mount(root, { api, store }) {
     detailId.textContent = o.order_number;
     detailPhone.textContent = o.phone || '없음';
     admission.textContent = o.received ? '완료' : '미완료';
-    goodsState.textContent = o.goods_items.length ? (o.received ? '수령 완료' : '미수령') : '추가 구매 없음';
+    goodsState.textContent = o.goods_items.length ? (o.received ? '처리' : '미처리') : '추가 구매 없음';
     goodsLines.replaceChildren(...o.goods_items.map((item) => el('div', { className: 'goods-line' }, el('span', {}, item))));
     seat.textContent = o.seat || '미지정';
     tickets.textContent = o.ticket_items.join(', ') || '없음';

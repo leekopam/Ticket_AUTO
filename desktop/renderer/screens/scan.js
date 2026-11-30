@@ -43,14 +43,15 @@ export function mount(root, { api, store }) {
   const cameraFeed = el('div', { className: 'camera-feed' }, canvas, previewNote);
   const recentList = el('ol', { className: 'recent-list', id: 'recent-scans' });
   const recentEmpty = el('p', { className: 'info', id: 'recent-empty' }, '아직 처리한 QR이 없어요.');
-  // 결과 종류 → [배지 글자, 색, 모양·테두리 묶음, 주문을 못 찾았을 때 이름]
+  // 처리상태는 처리·중복·미처리 세 가지만 쓴다(PRD F39~F42). 처리되지 못한 결과는 '미처리' + 사유 문구.
+  // 결과 종류 → [배지 글자, 색, 모양·테두리 묶음, 주문을 못 찾았을 때 이름, 미처리 사유]
   const OUTCOMES = {
-    received: ['수령 완료', 'is-success', 'success'],
-    already_processed: ['이미 처리됨', 'is-info', 'duplicate'],
-    not_found: ['주문 없음', 'is-danger', 'not-found', '명단에 없는 주문'],
-    cancelled: ['취소된 주문', 'is-danger', 'failed', '취소된 주문'],
-    needs_check: ['확인 필요', 'is-warning', 'uncertain'],
-    failed: ['처리 실패', 'is-danger', 'failed', '주문 확인 불가'],
+    received: ['처리', 'is-success', 'success'],
+    already_processed: ['중복', 'is-info', 'duplicate'],
+    not_found: ['미처리', 'is-danger', 'not-found', '명단에 없는 주문', '명단에 없는 주문'],
+    cancelled: ['미처리', 'is-danger', 'failed', '취소된 주문', '취소된 주문'],
+    needs_check: ['미처리', 'is-warning', 'uncertain', undefined, '처리 결과 확인 필요'],
+    failed: ['미처리', 'is-danger', 'failed', '주문 확인 불가', '처리 실패'],
   };
   const RECENT_LIMIT = 5;
   const received = el('strong', { dataset: { count: 'received' }, 'aria-label': '불러오는 중' }, '—');
@@ -80,8 +81,8 @@ export function mount(root, { api, store }) {
   const aside = el('aside', { className: 'work-aside' },
     el('section', { className: 'camera-panel' }, el('div', { className: 'section-head' }, el('span', { className: 'section-title' }, 'QR 스캔'), cameraStatus), cameraFeed),
     el('div', { className: 'metrics', 'aria-label': '현재 행사 주문 현황' },
-      el('div', { className: 'metric' }, received, el('span', {}, '수령 완료')),
-      el('div', { className: 'metric' }, pending, el('span', {}, '미수령'))),
+      el('div', { className: 'metric' }, received, el('span', {}, '처리')),
+      el('div', { className: 'metric' }, pending, el('span', {}, '미처리'))),
     recentSection(),
     soundPanel,
     fieldTools);
@@ -163,23 +164,29 @@ export function mount(root, { api, store }) {
   }
 
   function drawOutcome(outcome) {
-    const [label, tone, kind, unknownName] = OUTCOMES[outcome.outcome] || OUTCOMES.failed;
+    const [label, tone, kind, unknownName, reason] = OUTCOMES[outcome.outcome] || OUTCOMES.failed;
     view.outcomeStage = kind;
     document.body.dataset.stage = kind;
     resultStatus.textContent = label;
     resultStatus.className = `badge ${tone}`;
     resultStatus.dataset.outcome = kind;
-    if (REASON_OUTCOMES.has(outcome.outcome)) {
-      statusNote.textContent = outcome.message || '';
+    // 판정한 주문이 화면의 주문과 다르면(명단 없음·취소·확인 불가) 큰 제목이 사유 이름이 된다.
+    const sameOrder = view.lastResult && outcome.order_id && view.lastResult.order_number === outcome.order_id;
+    const shownName = sameOrder ? null : outcome.name || unknownName || '주문 확인 불가';
+    // 미처리 사유. 확인 필요·실패는 백엔드가 보낸 구체적인 원인을 덧붙인다(예: 브라우저 응답 지연).
+    // 큰 제목이 이미 사유(예: '명단에 없는 주문')면 같은 글자를 반복하지 않는다.
+    const detail = REASON_OUTCOMES.has(outcome.outcome) && outcome.message ? outcome.message : '';
+    const note = [reason && reason !== shownName ? reason : '', detail].filter(Boolean).join(' · ');
+    if (note) {
+      statusNote.textContent = note;
       view.noteFromRuntime = false;
     } else if (!view.noteFromRuntime) {
       statusNote.textContent = ''; // 로그인 대기·오류 사유는 판정으로 지우지 않는다
     }
-    // 판정한 주문이 화면의 주문과 다르면(명단 없음·취소·확인 불가) 직전 손님 정보를 지운다.
-    const sameOrder = view.lastResult && outcome.order_id && view.lastResult.order_number === outcome.order_id;
+    // 판정한 주문이 화면의 주문과 다르면 직전 손님 정보를 지운다.
     if (!sameOrder) {
       view.lastResult = null;
-      resultName.textContent = outcome.name || unknownName || '주문 확인 불가';
+      resultName.textContent = shownName;
       resultId.textContent = outcome.order_id || '';
       resultContact.hidden = true;
       receivedAt.hidden = true;
@@ -191,11 +198,13 @@ export function mount(root, { api, store }) {
 
   function drawRecent(items) {
     recentList.replaceChildren(...items.slice(0, RECENT_LIMIT).map((item) => {
-      const [label, tone, kind, unknownName] = OUTCOMES[item.outcome] || OUTCOMES.failed;
+      const [label, tone, kind, unknownName, reason] = OUTCOMES[item.outcome] || OUTCOMES.failed;
       const badge = el('span', { className: `badge ${tone}`, dataset: { outcome: kind } }, label);
+      // 미처리 행은 이름 뒤에 사유를 붙여 배지가 같아도 원인을 구분한다(이름이 곧 사유인 경우는 한 번만)
+      const name = item.name || unknownName || item.order_id || '주문 확인 불가';
       return el('li', { className: 'recent-row' },
         el('span', { className: 'recent-time' }, (item.at || '').slice(0, 5)),
-        el('span', { className: 'recent-name' }, item.name || unknownName || item.order_id || '주문 확인 불가'),
+        el('span', { className: 'recent-name' }, reason && name !== reason ? `${name} · ${reason}` : name),
         badge);
     }));
     recentEmpty.hidden = items.length > 0;
