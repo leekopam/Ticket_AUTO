@@ -4,6 +4,7 @@
 - 데이터: 임시 폴더(TICKET_AUTO_DATA_DIR) + 합성 명단(가짜 이름·번호)
 - 스캔: 오프라인 테스트 모드 + test_order QR(위치폼 접속 없음, 명단 파일에만 기록)
 - PC 카메라: 운영 시작 시 잠깐 켜진다(런타임이 카메라를 먼저 연다)
+- 영수증: 자동 출력을 꺼서 실제 프린터·PDF로 나가지 않는다(재출력 항목은 출력 실패로 끝나도 처리 상태만 본다)
 
 사용: python scripts/e2e/packaged_functional_check.py [--exe <ticket_backend.exe>]
 결과: 항목별 통과/실패를 출력하고, 하나라도 실패하면 종료 코드 1.
@@ -197,6 +198,12 @@ def run(exe: Path) -> int:
 
             debug = backend.local.put("/settings/debug", json={"offline_scan_mode": True}).json()
             report.check("오프라인 테스트 모드 켜기", debug.get("offline_scan_mode") is True, debug)
+            # 점검 중 실제 프린터(기본 프린터가 PDF면 문서 폴더에 파일)로 영수증이 나가지 않게 자동 출력을 끈다
+            # 재출력 항목도 실제로 인쇄하지 않도록 없는 프린터 이름을 지정한다(출력 실패해도 처리 상태 불변을 본다)
+            no_print = backend.local.put("/receipt/settings", json={
+                "qr_scan_auto_print_enabled": False, "printer_name": "기능점검용-없는-프린터",
+            })
+            report.check("자동 영수증 출력 끄기(점검용)", no_print.status_code == 200, no_print.status_code)
 
             started = backend.local.post("/setup/server/start")
             report.check("휴대폰 연결 서버 시작", started.status_code == 200, started.text[:120])
