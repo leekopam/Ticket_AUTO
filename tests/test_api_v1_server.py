@@ -656,3 +656,21 @@ def test_missing_roster_returns_clear_error_instead_of_500(tmp_path: Path):
         assert res.status_code == 409, path
         assert res.json()["error"]["code"] == "NO_ROSTER", path
         assert "명단" in res.json()["error"]["message"], path
+
+
+def test_cancelled_and_refunded_orders_are_hidden_from_phone_lists(tmp_path: Path):
+    # PRD F04: 기본 운영 목록·집계(휴대폰 주문 검색·상품별 수량)에서 취소·환불 주문을 뺀다
+    data = tmp_path / "data.xlsx"
+    _make_orders_xlsx(data)
+    wb = load_workbook(data)
+    wb.active.append(["GGGG7777_HHHH8888", "박환불", "010-7777-6666", "A-4", "환불완료", 1])
+    wb.save(data)
+    pairing = PairingService(str(tmp_path / "devices.json"))
+    client = TestClient(create_api_v1_app(ExcelService(str(data)), pairing))
+    token = _pair_device({"pairing": pairing, "client": client})
+    listed = {o["order_number"] for o in client.get("/v1/orders", headers=_auth(token)).json()["orders"]}
+    assert listed == {"AAAA1111_BBBB2222", "EEEE5555_FFFF6666"}
+    searched = client.get("/v1/orders/search", params={"q": "010"}, headers=_auth(token)).json()
+    assert "GGGG7777_HHHH8888" not in str(searched) and "CCCC3333_DDDD4444" not in str(searched)
+    refund = client.post("/v1/actions", json={"request_id": "r-refund", "order_id": "GGGG7777_HHHH8888", "action": "receipt", "dataset_generation": ""}, headers=_auth(token)).json()
+    assert refund["error"]["code"] == "ORDER_CANCELLED"

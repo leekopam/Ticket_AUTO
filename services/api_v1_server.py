@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from typing_extensions import Annotated
 
 from models.order_goods import split_order_goods
+from models.order_model import active_orders
 from services.device_presence import (
     connection_quality,
     display_names,
@@ -41,7 +42,6 @@ SCAN_IN_FLIGHT_MAX = 4
 ACTION_RECEIPT = "receipt"
 ACTION_SCAN_RECEIPT = "scan_receipt"
 TERMINAL_STATES = {"succeeded", "already_processed", "failed", "needs_reconciliation", "rejected"}
-CANCELLED_MARKERS = ("주문취소", "자동주문취소", "취소")
 RECONCILE_MARKER = "확인필요"
 WORK_LOG_DEFAULT_LIMIT = 200
 WORK_LOG_MAX_LIMIT = 500
@@ -495,7 +495,7 @@ def create_api_v1_app(
     @app.get("/v1/orders/search")
     def search_orders(q: str = "", device: str = Depends(require_device)):
         q = (q or "").strip()[:64]
-        orders = excel.search_orders_all(q)
+        orders = active_orders(excel.search_orders_all(q))
         return {"state": "ok", "orders": [_order_payload(o) for o in orders]}
 
     @app.get("/v1/orders/{order_id}")
@@ -516,7 +516,8 @@ def create_api_v1_app(
                 "dataset_generation": dataset_generation,
                 "data_version": data_version,
             }
-        orders = excel.search_orders_all("")
+        # 휴대폰 주문 검색·상품별 수량은 이 목록으로 계산한다 — 취소·환불 주문 제외(PRD F04)
+        orders = active_orders(excel.search_orders_all(""))
         ticket_names = ticket_names_provider() if ticket_names_provider else []
         return {
             "state": "ok",
@@ -699,7 +700,7 @@ def create_api_v1_app(
             return _error("rejected", "ORDER_NOT_FOUND", "주문을 찾을 수 없습니다.")
 
         status_text = order.order_status or ""
-        if any(marker in status_text for marker in CANCELLED_MARKERS):
+        if order.is_cancelled:
             return _error("rejected", "ORDER_CANCELLED", "취소된 주문입니다.")
         if RECONCILE_MARKER in status_text:
             return _error("rejected", "NEEDS_RECONCILIATION", "확인이 필요한 주문입니다. PC에서 상태를 먼저 대조해주세요.")

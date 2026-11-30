@@ -24,3 +24,22 @@ def test_sorted_by_total_not_remaining_so_tiles_do_not_jump() -> None:
 
 def test_remaining_view_still_hides_sold_out_for_work_log() -> None:
     assert goods_remaining(ORDERS, ["입장권"]) == [("키링", 1), ("포토카드", 1)]
+
+
+def test_cancelled_and_refunded_orders_are_left_out_of_goods_counts() -> None:
+    # PRD F04·F05: 취소·환불 주문은 상품별 수량(남은·전체)에 넣지 않는다
+    orders = [
+        _order("A", ["키링 x2"], received=True),
+        _order("B", ["키링 x1"], received=False),
+        Order(order_number="C", goods=["키링 x3"], order_status="주문취소"),
+        Order(order_number="D", goods=["키링 x4"], order_status="자동주문취소"),
+        Order(order_number="E", goods=["키링 x5"], order_status="환불완료"),
+    ]
+    assert goods_counts(orders, []) == [("키링", 1, 3)]
+
+
+def test_order_cancelled_status_matches_prd_markers_only_for_cancel_and_refund() -> None:
+    for status in ("주문취소", "자동주문취소", "환불완료", " 주문취소 "):
+        assert Order(order_status=status).is_cancelled, status
+    for status in ("결제완료", "거래종료", "확인필요", ""):
+        assert not Order(order_status=status).is_cancelled, status
