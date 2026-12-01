@@ -122,6 +122,22 @@ class PhoneLinkService:
             self._payload = {**self._payload, "join_code": self._pairing.issue_join_code()}
             return self._payload
 
+    def open_pairing_session(self, ttl_sec: float) -> dict:
+        """'휴대폰 추가' 팝업을 열 때: 새 일회용 참가 코드(ttl_sec 동안 유효)로 QR 페이로드를 만든다. 서버가 꺼져 있으면 시작한다."""
+        with self._lock:
+            if self._server is None or self._payload is None:
+                self.start()
+            self._payload = {**self._payload, "join_code": self._pairing.issue_join_code(ttl_sec)}
+            return self._payload
+
+    def close_pairing_session(self) -> None:
+        """팝업을 닫으면 화면에 보였던 QR을 바로 무효로 만든다(들어온 연결 요청은 그대로 둔다)."""
+        with self._lock:
+            self._pairing.invalidate_join_codes()
+
+    def set_pending_listener(self, listener: Callable[[], None] | None) -> None:
+        self._pairing.set_pending_listener(listener)
+
     def pending_approvals(self) -> list[PendingApproval]:
         with self._lock:
             return self._pairing.pending_approvals()

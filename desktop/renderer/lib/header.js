@@ -1,5 +1,7 @@
 // 화면 공통 머리줄: 제목 + 운영 상태. 운영 상태는 store.runtime을 구독해 갱신한다.
 // 상태 이름은 services/ticket_runtime_manager.py의 _map_app_state 결과와 같다.
+import { openPairDialog } from './pair-dialog.js';
+
 const RUNTIME_LABELS = {
   IDLE: '중지됨',
   STARTING: '시작 중',
@@ -40,7 +42,15 @@ export function createHeader({ title, store, tools = [] }) {
     store.set('openTestTools', { at: Date.now() });
     if (location.hash !== '#scan') location.hash = '#scan';
   });
-  toolsBox.append(testBadge, operation, ...tools);
+  // 휴대폰 연결 요청이 있으면 모든 화면에 남는다(저절로 사라지지 않음). 누르면 승인 팝업.
+  const pairBadge = document.createElement('button');
+  pairBadge.type = 'button';
+  pairBadge.className = 'pair-request-badge';
+  pairBadge.id = 'pair-request-badge';
+  pairBadge.hidden = true;
+  pairBadge.setAttribute('aria-haspopup', 'dialog');
+  pairBadge.addEventListener('click', () => openPairDialog('request'));
+  toolsBox.append(pairBadge, testBadge, operation, ...tools);
   header.append(heading, toolsBox);
 
   function render(state) {
@@ -53,6 +63,9 @@ export function createHeader({ title, store, tools = [] }) {
     testBadge.hidden = !testing;
     testBadge.textContent = debug.offline_scan_mode ? '테스트 중 · 기록 안 함' : '테스트 중';
     testBadge.classList.toggle('is-offline', Boolean(debug.offline_scan_mode));
+    const pending = state.pairPending || 0;
+    pairBadge.hidden = !pending || Boolean(state.pairDialogOpen);
+    pairBadge.textContent = `연결 요청 ${pending}`;
   }
   render(store.get());
   const unsubscribe = store.subscribe(render);

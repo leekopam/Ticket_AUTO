@@ -55,6 +55,31 @@ def test_issuing_new_join_code_invalidates_previous_code(pairing: PairingService
     assert pairing.request_pair(join_code=new_code).state == "pending_approval"
 
 
+def test_new_request_notifies_listener_and_failed_request_does_not(pairing: PairingService):
+    # PC 머리줄 '연결 요청' 알림: 새 요청만 알리고, 잘못된 코드는 알리지 않는다
+    calls: list[int] = []
+    pairing.set_pending_listener(lambda: calls.append(len(pairing.pending_approvals())))
+    assert pairing.request_pair(join_code="000000").state == "error"
+    assert calls == []
+    assert pairing.request_pair(join_code=pairing.issue_join_code(), device_name="phone").state == "pending_approval"
+    assert calls == [1]
+
+
+def test_join_code_ttl_can_be_shortened_for_pairing_popup(pairing: PairingService, monkeypatch):
+    # '휴대폰 추가' 팝업은 짧은 유효 시간의 코드를 쓴다
+    now = time.time()
+    code = pairing.issue_join_code(ttl_sec=180)
+    monkeypatch.setattr(pairing_service.time, "time", lambda: now + 181)
+    assert pairing.request_pair(join_code=code).state == "error"
+
+
+def test_listener_error_does_not_break_pairing(pairing: PairingService):
+    def broken() -> None:
+        raise RuntimeError("boom")
+    pairing.set_pending_listener(broken)
+    assert pairing.request_pair(join_code=pairing.issue_join_code(), device_name="phone").state == "pending_approval"
+
+
 def test_expired_join_code(pairing: PairingService, monkeypatch):
     code = pairing.issue_join_code()
     # 만료 시점 이후로 시간을 이동시킨다

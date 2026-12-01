@@ -1,6 +1,7 @@
 // 화면 틀: 백엔드 연결, 이벤트·스냅샷 동기화, 화면 전환. 화면 모듈은 mount/unmount만 내보낸다.
 import { createApi } from './lib/api.js';
 import { connectEvents } from './lib/events.js';
+import { configurePairing } from './lib/pair-dialog.js';
 import { createStore } from './lib/store.js';
 
 // 설정 화면은 없앴다: 스캔 사운드·테스트 도구는 티켓 확인의 현장 설정창으로 옮김(옛 #settings 주소는 티켓 확인으로 간다)
@@ -33,6 +34,7 @@ function showOverlay({ title, message, canRetry }) {
 function applySnapshot(snapshot) {
   store.set('runtime', snapshot.runtime);
   if (snapshot.debug) store.set('debug', snapshot.debug); // 머리줄 '테스트 중' 배지
+  store.set('pairPending', snapshot.pairing_pending || 0); // 머리줄 '연결 요청 N' 알림
 }
 
 const EVENT_HANDLERS = {
@@ -40,6 +42,7 @@ const EVENT_HANDLERS = {
   // 기기 목록이 바뀌었다는 알림만 오므로, 연결 화면이 다시 조회하도록 새 표식을 남긴다.
   'devices.changed': () => store.set('devicesChanged', { at: Date.now() }),
   'orders.changed': () => store.set('ordersChanged', { at: Date.now() }),
+  'pairing.changed': (data) => store.set('pairPending', data?.pending || 0),
   'settings.changed': (data) => {
     if (data?.debug) store.set('debug', data.debug);
     store.set('settingsChanged', { at: Date.now() });
@@ -53,6 +56,7 @@ function connect(connection) {
   eventClient?.close();
   const api = createApi(connection);
   ctx = { api, store };
+  configurePairing(ctx);
   eventClient = connectEvents({
     url: api.eventsUrl,
     token: api.token,

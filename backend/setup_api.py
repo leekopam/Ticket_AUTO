@@ -31,6 +31,9 @@ PC_DEVICE_NAME = "PC 본체"
 _FLET_ONLY_FIELDS = {"status_bgcolor", "status_color"}
 # 요청 본문 상한(실제 저장 길이는 pairing_service.sanitize_alias가 자른다).
 ALIAS_INPUT_MAX = 200
+# '휴대폰 추가' 팝업의 QR 유효 시간(초). 짧게 두고 팝업이 만료 때 자동으로 새로 받는다.
+PAIRING_SESSION_TTL_SEC = 180
+PAIRING_CHANGED = "pairing.changed"
 
 
 class RenameBody(BaseModel):
@@ -53,6 +56,10 @@ def create_setup_router(
 
     def changed() -> None:
         hub.publish(DEVICES_CHANGED, {})
+
+    def pairing_changed() -> None:
+        # 모든 화면 머리줄의 '연결 요청 N' 알림이 바로 바뀌게 대기 건수를 함께 보낸다
+        hub.publish(PAIRING_CHANGED, {"pending": len(phone_link.pending_approvals())})
 
     def safe_operations() -> list[dict[str, str]]:
         try:
@@ -114,6 +121,28 @@ def create_setup_router(
         # 서버가 꺼져 있으면 시작하고, 켜져 있으면 새 참가 코드로 다시 발급한다.
         return run(phone_link.reissue_join_code, "PAIRING_QR_FAILED", "연결 QR을 발급하지 못했어요.")
 
+    @router.post("/pairing/session")
+    def open_pairing_session():
+        try:
+            payload = phone_link.open_pairing_session(PAIRING_SESSION_TTL_SEC)
+        except Exception as exc:
+            logger.warning("연결 QR 발급 실패: %s", exc, exc_info=True)
+            return error_response("PAIRING_QR_FAILED", f"연결 QR을 발급하지 못했어요. {exc}".strip(), 409)
+        changed()
+        return {"png_base64": pairing_qr_png_base64(payload), "addr": payload.get("addr", ""), "expires_in": PAIRING_SESSION_TTL_SEC}
+
+    @router.post("/pairing/session/close")
+    def close_pairing_session():
+        return run(phone_link.close_pairing_session, "PAIRING_CLOSE_FAILED", "연결 QR을 닫지 못했어요.")
+
+    @router.get("/pairing/pending")
+    def pending_requests() -> dict:
+        now = time.time()
+        return {"pending": [
+            {"pair_ticket": p.pair_ticket, "device_name": p.device_name, "known_device": p.known_device, "age_sec": max(0, int(now - p.requested_at))}
+            for p in sorted(phone_link.pending_approvals(), key=lambda p: p.requested_at)
+        ]}
+
     @router.post("/cert/regenerate")
     def regenerate_cert():
         return run(phone_link.regenerate_cert, "CERT_FAILED", "인증서를 다시 만들지 못했어요.")
@@ -130,13 +159,17 @@ def create_setup_router(
             logger.exception("휴대폰 연결 승인 정보 저장 실패")
             return error_response("APPROVE_SAVE_FAILED", "승인 실패: 기기 정보 저장에 실패했어요.", 409)
         if not approved:
+            pairing_changed()  # 만료된 요청은 목록·알림에서 빠지게
             return error_response("APPROVE_EXPIRED", "승인 실패: 요청이 만료됐어요. 휴대폰에서 다시 스캔하세요.", 409)
         changed()
+        pairing_changed()
         return {"ok": True}
 
     @router.post("/pairing/{pair_ticket}/reject")
     def reject(pair_ticket: str):
-        return run(lambda: phone_link.reject(pair_ticket), "REJECT_FAILED", "연결 요청을 거절하지 못했어요.")
+        result = run(lambda: phone_link.reject(pair_ticket), "REJECT_FAILED", "연결 요청을 거절하지 못했어요.")
+        pairing_changed()
+        return result
 
     # 이름 변경은 아래 일반 기기 작업 경로보다 먼저 등록해야 action=rename으로 잡히지 않는다.
     @router.post("/devices/{record_id}/rename")

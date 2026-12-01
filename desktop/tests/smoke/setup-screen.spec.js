@@ -58,12 +58,43 @@ test('연결 화면이 서버·품질·휴대폰 영역을 보여 주고 위험 
       await expect(page.locator('#device-list > .device-card')).toHaveCount(deviceCount);
     }
 
-    // 연결 QR은 73칸이라 280px 미만이면 휴대폰이 읽지 못한다(144px 회귀 방지). 서버를 켜지 않으므로 영역만 펼쳐 크기를 잰다.
-    const qrWidth = await page.evaluate(() => {
-      document.querySelector('#pair-ticket').hidden = false;
-      return document.querySelector('#pair-code').getBoundingClientRect().width;
+    // 휴대폰 추가 팝업: 실제 연결 서버를 켜지 않도록 연결 API를 가로채 새 QR → 요청 → 승인 → 연결됨 → 닫으면 QR 무효를 확인한다
+    const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const pairCalls = [];
+    let phoneScanned = false;
+    await page.route((url) => url.pathname.startsWith('/local/v1/setup/pairing'), async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      pairCalls.push(`${route.request().method()} ${path}`);
+      if (path.endsWith('/session')) return route.fulfill({ json: { png_base64: PNG, addr: 'https://192.168.0.10:8765', expires_in: 180 } });
+      if (path.endsWith('/pending')) {
+        const approved = pairCalls.some((c) => c.endsWith('/approve'));
+        return route.fulfill({ json: { pending: phoneScanned && !approved ? [{ pair_ticket: 't-1', device_name: '갤럭시 · 창구 9', known_device: false, age_sec: 3 }] : [] } });
+      }
+      return route.fulfill({ json: { ok: true } });
     });
-    expect(qrWidth).toBeGreaterThanOrEqual(280);
+    await expect(page.locator('#issue-qr')).toHaveText('휴대폰 추가');
+    await expect(page.locator('#pair-code, #pair-ticket, #approval-list')).toHaveCount(0); // 화면에 QR·승인 줄을 띄워 두지 않는다
+    await page.locator('#issue-qr').click();
+    const pairDialog = page.locator('dialog.pair-dialog');
+    await expect(pairDialog.locator('h2')).toHaveText('휴대폰 추가');
+    // 연결 QR은 73칸이라 280px 미만이면 휴대폰이 읽지 못한다(144px 회귀 방지)
+    expect(await pairDialog.locator('.pair-qr').evaluate((n) => n.getBoundingClientRect().width)).toBeGreaterThanOrEqual(280);
+    await expect(pairDialog.locator('[data-pair-left]')).toHaveText(/^[0-3]:\d\d$/);
+    const offset = await pairDialog.evaluate((d) => { const r = d.getBoundingClientRect(); return Math.round(Math.abs((r.left + r.right) / 2 - innerWidth / 2) + Math.abs((r.top + r.bottom) / 2 - innerHeight / 2)); });
+    expect(offset).toBeLessThanOrEqual(2);
+    phoneScanned = true; // 휴대폰이 QR을 찍어 요청이 들어옴
+    await expect(pairDialog.locator('h2')).toHaveText('연결 요청 1', { timeout: 5000 });
+    await expect(pairDialog.locator('.pair-request-name')).toHaveText('갤럭시 · 창구 9');
+    await page.screenshot({ path: test.info().outputPath('pair-request.png') });
+    await pairDialog.getByRole('button', { name: '승인' }).click();
+    await expect(pairDialog.locator('h2')).toHaveText('연결됨');
+    await expect(pairDialog.locator('.pair-foot .btn.primary')).toHaveText('닫기');
+    await pairDialog.getByRole('button', { name: '닫기' }).click();
+    await expect(pairDialog).toHaveCount(0);
+    await expect(page.locator('#issue-qr')).toBeFocused();
+    await expect.poll(() => pairCalls.includes('POST /local/v1/setup/pairing/session/close')).toBe(true);
+    expect(pairCalls).toContain('POST /local/v1/setup/pairing/t-1/approve');
+    await page.unroute((url) => url.pathname.startsWith('/local/v1/setup/pairing'));
 
     await page.screenshot({ path: test.info().outputPath('setup-screen.png'), fullPage: true });
   } finally {

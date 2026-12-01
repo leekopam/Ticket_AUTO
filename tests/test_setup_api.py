@@ -45,6 +45,11 @@ class FakePhoneLink:
 
     def reissue_join_code(self):
         return self.start()
+    def open_pairing_session(self, ttl_sec):
+        self.calls.append(("open", ttl_sec))
+        return self.start()
+    def close_pairing_session(self):
+        self.calls.append(("close",))
 
     def stop(self):
         self.running, self.payload = False, None
@@ -132,6 +137,24 @@ class SetupApiTest(unittest.TestCase):
         self.assertTrue(state["server"]["running"])
         self.assertTrue(state["pairing_qr"]["png_base64"])
         self.assertEqual(self.hub.seq, seq_before + 1)
+
+    def test_pairing_popup_session_issues_short_qr_and_close_invalidates(self) -> None:
+        # '휴대폰 추가' 팝업: 열 때 새 QR(유효 시간 포함), 닫으면 무효
+        data = self.client.post("/local/v1/setup/pairing/session", headers=HEADERS).json()
+        self.assertTrue(data["png_base64"])
+        self.assertEqual((data["addr"], data["expires_in"]), ("https://192.168.0.10:8765", 180))
+        self.assertIn(("open", 180), self.phone.calls)
+        self.assertEqual(self.client.post("/local/v1/setup/pairing/session/close", headers=HEADERS).status_code, 200)
+        self.assertIn(("close",), self.phone.calls)
+
+    def test_pending_requests_list_and_approve_publishes_pairing_count(self) -> None:
+        self.phone.pending.append(PendingApproval("ticket-2", "Galaxy D", time.time() - 30, known_device=True))
+        rows = self.client.get("/local/v1/setup/pairing/pending", headers=HEADERS).json()["pending"]
+        self.assertEqual([(r["pair_ticket"], r["known_device"]) for r in rows], [("ticket-2", True), ("ticket-1", False)])
+        self.assertGreaterEqual(rows[0]["age_sec"], 29)
+        seq_before = self.hub.seq
+        self.assertEqual(self.client.post("/local/v1/setup/pairing/ticket-1/approve", headers=HEADERS).status_code, 200)
+        self.assertEqual(self.hub.seq, seq_before + 2)  # devices.changed + pairing.changed
 
     def test_approve_expired_ticket_reports_reason(self) -> None:
         ok = self.client.post("/local/v1/setup/pairing/ticket-1/approve", headers=HEADERS)

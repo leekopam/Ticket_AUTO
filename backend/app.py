@@ -29,7 +29,7 @@ from backend.process_job import join_kill_on_close_job
 from backend.receipt_api import create_receipt_router
 from backend.scan_api import ORDERS_CHANGED, create_scan_router, order_result
 from backend.settings_api import create_settings_router
-from backend.setup_api import create_setup_router
+from backend.setup_api import PAIRING_CHANGED, create_setup_router
 from project_paths import (
     ensure_managed_data_file,
     ensure_managed_sound_dir,
@@ -184,12 +184,18 @@ def main() -> int:
             server.should_exit = True
 
     debug_store = TicketDebugSettingsStore()
+    # 휴대폰 연결 요청이 들어오면 모든 화면에 바로 알린다(연결 화면 3초 조회를 기다리지 않게)
+    phone_link.set_pending_listener(lambda: hub.publish(PAIRING_CHANGED, {"pending": len(phone_link.pending_approvals())}))
     app = create_local_api_app(
         token=token,
         port=port,
         hub=hub,
         # 테스트 옵션(오프라인 스캔 등)은 재연결 때도 머리줄 배지에 바로 보이게 스냅샷에 함께 담는다
-        snapshot_provider=lambda: {"runtime": {"state": runtime_manager.state}, "debug": debug_store.load().to_dict()},
+        snapshot_provider=lambda: {
+            "runtime": {"state": runtime_manager.state},
+            "debug": debug_store.load().to_dict(),
+            "pairing_pending": len(phone_link.pending_approvals()),  # 머리줄 연결 요청 알림
+        },
         request_shutdown=request_shutdown,
         camera=frames,
         routers=(

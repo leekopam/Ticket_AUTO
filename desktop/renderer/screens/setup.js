@@ -1,6 +1,7 @@
 // 연결 화면: 휴대폰 연결 서버, 인터넷 품질, 등록된 휴대폰·승인 대기. API: /local/v1/setup
 import { announce, button, confirmAction, el } from '../lib/dom.js';
 import { createHeader } from '../lib/header.js';
+import { openPairDialog } from '../lib/pair-dialog.js';
 
 const REFRESH_MS = 3000; // 승인 요청은 휴대폰 API로 들어와 알림이 없으므로 기존 Flet 탭과 같은 주기로 다시 조회
 const FILTERS = [['all', '전체'], ['online', '연결됨'], ['offline', '연결 끊김'], ['revoked', '차단됨']];
@@ -58,17 +59,14 @@ export function mount(root, { api, store }) {
   const refreshLabel = el('span', { className: 'info', id: 'device-refresh' });
   const pauseButton = button('자동 갱신 일시중지', () => { view.paused = !view.paused; drawRefreshLabel(); if (!view.paused) refresh(); }, { id: 'toggle-device-refresh', 'aria-pressed': 'false' });
   const deviceList = el('div', { id: 'device-list' });
-  const issueButton = button('휴대폰 연결 QR 발급', () => issueQr(), { id: 'issue-qr' });
-  // 연결 QR은 주소·인증서 지문이 들어가 73칸(버전 12)이라 칸당 4px(292px) 이상이어야 휴대폰이 읽는다
-  const qrImage = el('img', { id: 'pair-code', alt: '휴대폰 연결 QR', width: 292, height: 292 });
-  const qrAddress = el('p', { className: 'info', id: 'pair-until' });
-  const pairTicket = el('div', { id: 'pair-ticket', hidden: true }, qrImage, qrAddress);
-  const approvals = el('div', { id: 'approval-list', 'aria-live': 'polite' });
+  // QR은 화면에 띄워 두지 않는다: 누를 때마다 새 일회용 QR을 팝업으로 보이고, 닫으면 무효(승인도 같은 팝업에서)
+  // 기기가 많아도 늘 보이게 '등록된 휴대폰' 제목줄에 둔다
+  const issueButton = button('휴대폰 추가', () => openPairDialog('qr'), { id: 'issue-qr', variant: 'primary', 'aria-haspopup': 'dialog' });
   const deviceSection = el('section', { className: 'network-section net-panel', id: 'device-manager', 'aria-labelledby': 'device-title' },
-    el('div', { className: 'section-head' }, el('h2', { className: 'h2', id: 'device-title' }, '등록된 휴대폰'), deviceCount),
+    el('div', { className: 'section-head' }, el('h2', { className: 'h2', id: 'device-title' }, '등록된 휴대폰'), deviceCount, issueButton),
     el('div', { className: 'net-tools' }, search, filter, resetFilter),
     el('div', { className: 'net-refresh' }, refreshLabel, pauseButton),
-    deviceList, issueButton, pairTicket, approvals, status);
+    deviceList, status);
 
   search.addEventListener('input', () => { view.query = search.value.trim().toLowerCase(); drawDevices(); });
   filter.addEventListener('change', () => { view.filter = filter.value; drawDevices(); });
@@ -110,12 +108,6 @@ export function mount(root, { api, store }) {
     if (!active) { announce(status, '차단할 휴대폰이 없어요.'); return; }
     const ok = await confirmAction({ title: '전체 기기 차단', detail: `등록된 휴대폰 ${active}대의 연결을 모두 차단해요.`, confirmLabel: '전체 차단', danger: true });
     if (ok) await act('/setup/devices/block-all', '');
-  }
-
-  async function issueQr() {
-    issueButton.disabled = true;
-    await act('/setup/pairing/qr', '');
-    issueButton.disabled = false;
   }
 
   // 자동 측정은 1초마다. 앞 측정이 끝나기 전에는 겹쳐 재지 않고, 자동일 때는 '확인 중'으로 깜박이지 않는다.
@@ -294,15 +286,8 @@ export function mount(root, { api, store }) {
     const focusAction = focused?.dataset.action;
     deviceList.replaceChildren(...shown.map(deviceEntry));
     if (focusId && focusAction) focusDevice(focusId, focusAction);
-    deviceList.dataset.empty = devices.length ? '일치하는 휴대폰이 없어요. 검색·필터를 초기화해 보세요.' : '등록된 휴대폰이 없어요. 연결 QR을 발급해 휴대폰을 연결하세요.';
+    deviceList.dataset.empty = devices.length ? '일치하는 휴대폰이 없어요. 검색·필터를 초기화해 보세요.' : '등록된 휴대폰이 없어요. 휴대폰 추가로 연결하세요.';
     resetFilter.hidden = !(view.query || view.filter !== 'all');
-  }
-
-  function drawApprovals(pending) {
-    approvals.replaceChildren(...pending.map((p) => el('div', { className: 'net-tools' },
-      el('p', {}, `승인 대기 · ${p.device_name}${p.known_device ? ' (등록된 기기 재연결)' : ''}`),
-      button('승인', () => act(`/setup/pairing/${encodeURIComponent(p.pair_ticket)}/approve`, `${p.device_name} 연결을 승인했어요.`), { variant: 'primary' }),
-      button('거절', () => act(`/setup/pairing/${encodeURIComponent(p.pair_ticket)}/reject`, '연결 요청을 거절했어요.')))));
   }
 
   function drawRefreshLabel(note) {
@@ -321,14 +306,7 @@ export function mount(root, { api, store }) {
     const extra = [['끊김', s.counts.offline], ['승인 대기', s.counts.pending], ['차단', s.counts.blocked]]
       .filter(([, n]) => n > 0).map(([label, n]) => ` · ${label} ${n}`).join('');
     deviceCount.textContent = `연결 ${s.counts.online} / 등록 ${s.devices.length}${extra}`;
-    issueButton.textContent = s.pairing_qr ? '연결 QR 재발급' : '휴대폰 연결 QR 발급';
-    pairTicket.hidden = !s.pairing_qr;
-    if (s.pairing_qr) {
-      qrImage.src = `data:image/png;base64,${s.pairing_qr.png_base64}`;
-      qrAddress.textContent = `서버 주소 ${s.pairing_qr.addr} · 참가 코드는 10분 동안 유효`;
-    }
     drawDevices();
-    drawApprovals(s.pending);
   }
 
   async function refresh() {
@@ -349,7 +327,7 @@ export function mount(root, { api, store }) {
     if (editing || document.querySelector('dialog[open]')) { drawRefreshLabel('입력 중이라 이번 갱신을 건너뜀'); return; }
     refresh();
   }, REFRESH_MS);
-  const offDevices = store.subscribe((_state, area) => { if (area === 'devicesChanged') refresh(); });
+  const offDevices = store.subscribe((_state, area) => { if (area === 'devicesChanged' || area === 'pairPending') refresh(); });
 
   cleanup = [() => clearInterval(timer), () => clearInterval(qualityTimer), offDevices, header.destroy];
   drawRefreshLabel();

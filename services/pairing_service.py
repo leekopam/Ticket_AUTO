@@ -25,6 +25,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Callable
 
 from project_paths import resolve_project_path
 
@@ -152,6 +153,7 @@ class PairingService:
         self._token_ttl_sec = float(token_ttl_sec)
         self._join_codes: dict[str, _JoinCode] = {}
         self._tickets: dict[str, _PairTicket] = {}
+        self._pending_listener: Callable[[], None] | None = None
         self._consecutive_failures = 0
         self._lockout_until = 0.0
         self._records: dict[str, _DeviceRecord] = {}  # record_id -> record
@@ -169,15 +171,19 @@ class PairingService:
     # join code
     # ------------------------------------------------------------------
 
-    def issue_join_code(self) -> str:
-        """일회용 6자리 참가 코드를 발급한다."""
+    def issue_join_code(self, ttl_sec: float = JOIN_CODE_TTL_SEC) -> str:
+        """일회용 6자리 참가 코드를 발급한다(이전 코드는 무효). ttl_sec: 유효 시간."""
         with self._lock:
             self._join_codes.clear()
             code = "".join(secrets.choice(string.digits) for _ in range(6))
             self._join_codes[code] = _JoinCode(
-                code=code, expires_at=time.time() + JOIN_CODE_TTL_SEC
+                code=code, expires_at=time.time() + float(ttl_sec)
             )
             return code
+
+    def set_pending_listener(self, listener: Callable[[], None] | None) -> None:
+        """새 연결 요청이 생기면 부른다(PC 화면이 조회를 기다리지 않고 바로 알리게). 잠금 밖에서 호출한다."""
+        self._pending_listener = listener
 
     def invalidate_join_codes(self) -> None:
         """QR 유출 의심 등으로 발급된 모든 코드를 무효화한다."""
@@ -225,7 +231,19 @@ class PairingService:
                 device_uid=uid,
                 expires_at=time.time() + PAIR_TICKET_TTL_SEC,
             )
-            return PairRequestResult(state="pending_approval", pair_ticket=ticket)
+            result = PairRequestResult(state="pending_approval", pair_ticket=ticket)
+        self._notify_pending()
+        return result
+
+    def _notify_pending(self) -> None:
+        listener = self._pending_listener
+        if listener is None:
+            return
+        try:
+            listener()
+        except Exception:
+            # 알림 실패가 휴대폰 연결 요청 자체를 막지 않게 한다(화면은 조회로도 따라잡는다)
+            logger.warning("연결 요청 알림 실패", exc_info=True)
 
     def _poll_ticket(self, pair_ticket: str) -> PairRequestResult:
         ticket = self._tickets.get(pair_ticket)
