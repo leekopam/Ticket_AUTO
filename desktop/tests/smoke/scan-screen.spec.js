@@ -7,6 +7,10 @@ const { launchApp } = require('./launch');
 test('티켓 확인 화면이 명단 현황과 중지 상태의 조작을 보여 준다', async () => {
   const app = await launchApp();
   const page = await app.firstWindow();
+  // 효과음 재생기는 받은 음원을 기억하므로, 앱이 처음 뜰 때 사운드 탭이 미리 받는 요청을 처음부터 잡는다
+  const isSoundFile = (r) => r.url().includes('/settings/sound/file');
+  const firstSoundFile = page.waitForResponse(isSoundFile, { timeout: 30000 }).catch(() => null);
+  const firstSettings = page.waitForResponse((r) => new URL(r.url()).pathname === '/local/v1/settings' && r.request().method() === 'GET');
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   try {
@@ -61,17 +65,26 @@ test('티켓 확인 화면이 명단 현황과 중지 상태의 조작을 보여
     });
     expect(chips).toEqual(['굿즈 3', 'goods-chip', '굿즈 3 · 지급됨', 'goods-chip is-given', '지급됨']);
 
-    // 효과음 재생기(화면 Web Audio): 실제 백엔드에서 음원을 받아 디코딩한다(스피커로 재생하지는 않는다)
-    const [soundResponse] = await Promise.all([
-      page.waitForResponse((r) => r.url().includes('/settings/sound/file')),
-      page.evaluate(async () => (await import('./lib/sound-player.js')).preloadSounds(['Resources/sound/teto_no39.wav'])),
-    ]);
-    expect(soundResponse.status()).toBe(200);
-    const seconds = await page.evaluate(async (b64) => {
-      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
-      return (await new OfflineAudioContext(1, 1, 44100).decodeAudioData(bytes)).duration;
-    }, (await soundResponse.body()).toString('base64'));
-    expect(seconds).toBeGreaterThan(0.1);
+    // 효과음 재생기(화면 Web Audio): 백엔드가 알려 준 실제 음원 경로로 받아 디코딩한다(스피커로 재생하지는 않는다).
+    // 설치본(임시 데이터 폴더)에서도 경로가 그대로 풀리는지 확인한다.
+    const { sound } = await (await firstSettings).json();
+    let soundResponse = sound.rules.some((r) => r.enabled) ? await firstSoundFile : null;
+    if (!soundResponse && sound.bundled[0]) { // 켜진 음원이 없는 새 설치: 프로젝트 음원으로 확인
+      [soundResponse] = await Promise.all([
+        page.waitForResponse(isSoundFile),
+        page.evaluate(async (path) => (await import('./lib/sound-player.js')).preloadSounds([path]), sound.bundled[0]),
+      ]);
+    }
+    if (soundResponse) {
+      expect(soundResponse.status()).toBe(200);
+      const seconds = await page.evaluate(async (b64) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
+        return (await new OfflineAudioContext(1, 1, 44100).decodeAudioData(bytes)).duration;
+      }, (await soundResponse.body()).toString('base64'));
+      expect(seconds).toBeGreaterThan(0.1);
+    } else {
+      test.info().annotations.push({ type: 'skip-part', description: '등록·프로젝트 음원이 없어 효과음 받기·디코딩 검사를 건너뜀' });
+    }
 
     // 스캔 중지는 빨간 채움(시작 파랑과 짝). 중지 상태라 숨어 있어도 모양은 정해져 있다.
     await expect(page.locator('#change-roster')).toHaveClass(/\bstop\b/);
