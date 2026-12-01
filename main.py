@@ -91,7 +91,7 @@ class _PhoneScan:
 class Application:
     """주문 수령 자동화 애플리케이션."""
 
-    def __init__(self, *, show_order_window: bool = True, camera_index: int = 0):
+    def __init__(self, *, show_order_window: bool = True, camera_index: int = 0, audio_service=None):
         self._state = AppState.AUTH_WAIT
         self._show_order_window = bool(show_order_window)
 
@@ -102,7 +102,8 @@ class Application:
 
         self._settings_store = ReceiptSettingsStore(str(resolve_project_path(".runtime/receipt_settings.json")))
         self._receipt_settings: ReceiptSettings = self._settings_store.load()
-        self._audio_service = WindowsAudioService()
+        # Electron 백엔드는 화면 재생기(음량 키우기)를 넘긴다. 없으면 Windows MCI(Flet·단독 실행)
+        self._audio_service = audio_service or WindowsAudioService()
         self._scan_success_sound_service = ScanSuccessSoundService(audio_service=self._audio_service)
         self._ticket_debug_tools_service = TicketDebugToolsService()
 

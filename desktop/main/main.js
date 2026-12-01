@@ -100,6 +100,8 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      // 스캔 효과음은 클릭 없이 재생된다(화면 Web Audio 재생기)
+      autoplayPolicy: 'no-user-gesture-required',
     },
   });
   mainWindow.removeMenu();

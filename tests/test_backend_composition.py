@@ -27,7 +27,7 @@ class RuntimeCompositionTest(unittest.TestCase):
         factory = create_runtime_app_factory(2)
 
         self.assertIs(factory.func, Application)
-        self.assertEqual(factory.keywords, {"show_order_window": False, "camera_index": 2})
+        self.assertEqual(factory.keywords, {"show_order_window": False, "camera_index": 2, "audio_service": None})
 
     def test_runtime_manager_starts_idle_with_shared_factory(self) -> None:
         manager = create_runtime_manager(camera_index=1)

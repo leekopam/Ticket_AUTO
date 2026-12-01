@@ -83,6 +83,18 @@ class ScanSuccessSoundRule:
         )
 
 
+# 음량 키우기 단계(%). 저장값이 이 밖이면 100(원래 음량)으로 읽는다.
+SOUND_BOOST_LEVELS = (100, 150, 200, 300)
+
+
+def _sound_boost(value: Any) -> int:
+    try:
+        boost = int(value)
+    except (TypeError, ValueError):
+        return 100
+    return boost if boost in SOUND_BOOST_LEVELS else 100
+
+
 @dataclass
 class ReceiptSettings:
     """User-configurable receipt output settings."""
@@ -105,6 +117,10 @@ class ReceiptSettings:
     ticket_product_names: list[str] = field(default_factory=list)
     qr_scan_success_sound_path: str = ""
     qr_scan_success_sound_rules: list[ScanSuccessSoundRule] = field(default_factory=list)
+    # 현장 설정창 '자동 효과음'(끄면 스캔해도 소리를 내지 않는다. 누적 카운트는 계속 센다)
+    qr_scan_sound_enabled: bool = True
+    # 음량 키우기(%): 공연장이 시끄러울 때 원래 음원보다 크게. 허용 값은 SOUND_BOOST_LEVELS
+    qr_scan_sound_boost: int = 100
     camera_index: int = 0
     scanner_focus_mode: ScannerFocusMode = "auto"
     scanner_manual_focus_value: float | None = None
@@ -128,6 +144,8 @@ class ReceiptSettings:
             "ticket_product_names": self.ticket_product_names,
             "qr_scan_success_sound_path": self.qr_scan_success_sound_path,
             "qr_scan_success_sound_rules": [rule.to_dict() for rule in self.qr_scan_success_sound_rules],
+            "qr_scan_sound_enabled": self.qr_scan_sound_enabled,
+            "qr_scan_sound_boost": self.qr_scan_sound_boost,
             "camera_index": self.camera_index,
             "scanner_focus_mode": self.scanner_focus_mode,
             "scanner_manual_focus_value": self.scanner_manual_focus_value,
@@ -189,6 +207,8 @@ class ReceiptSettings:
             ticket_product_names=list(data.get("ticket_product_names", [])),
             qr_scan_success_sound_path=str(data.get("qr_scan_success_sound_path", "")).strip(),
             qr_scan_success_sound_rules=sound_rules,
+            qr_scan_sound_enabled=bool(data.get("qr_scan_sound_enabled", True)),
+            qr_scan_sound_boost=_sound_boost(data.get("qr_scan_sound_boost", 100)),
             camera_index=max(0, int(data.get("camera_index", 0))),
             scanner_focus_mode=scanner_focus_mode,
             scanner_manual_focus_value=scanner_manual_focus_value,

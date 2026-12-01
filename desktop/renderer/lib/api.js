@@ -14,7 +14,8 @@ export function createApi(connection, fetchImpl = fetch) {
   const baseUrl = `http://127.0.0.1:${connection.port}${API_PREFIX}`;
 
   // raw: 파일 바이트를 그대로 보낼 때(음원 추가 등). 아니면 JSON으로 보낸다.
-  async function request(method, path, body, { raw = false } = {}) {
+  // bytes: 응답을 바이트로 받을 때(효과음 재생용 음원)
+  async function request(method, path, body, { raw = false, bytes = false } = {}) {
     let response;
     const contentType = body === undefined ? null : raw ? 'application/octet-stream' : 'application/json';
     try {
@@ -30,6 +31,7 @@ export function createApi(connection, fetchImpl = fetch) {
     } catch (error) {
       throw new ApiError('NETWORK', '백엔드에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.', 0);
     }
+    if (bytes && response.ok) return response.arrayBuffer();
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
       const detail = payload.error || {};
@@ -40,6 +42,7 @@ export function createApi(connection, fetchImpl = fetch) {
 
   return {
     get: (path) => request('GET', path),
+    bytes: (path) => request('GET', path, undefined, { bytes: true }),
     post: (path, body) => request('POST', path, body ?? {}),
     put: (path, body) => request('PUT', path, body ?? {}),
     upload: (path, bytes) => request('POST', path, bytes, { raw: true }),

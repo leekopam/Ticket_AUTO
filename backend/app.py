@@ -41,6 +41,7 @@ from services.excel_service import ExcelService
 from services.internet_quality_service import InternetQualityMonitor
 from services.receipt_canvas_store import ReceiptCanvasStore
 from services.receipt_settings_store import ReceiptSettingsStore
+from services.renderer_audio_service import RendererAudioService
 from services.scan_success_sound_service import ScanSuccessSoundService
 from services.ticket_debug_settings_store import TicketDebugSettingsStore
 from services.windows_audio_service import WindowsAudioService
@@ -130,12 +131,19 @@ def main() -> int:
         return 2
 
     settings_store = ReceiptSettingsStore(str(resolve_project_path(".runtime/receipt_settings.json")))
-    runtime_manager = create_runtime_manager(camera_index=settings_store.load().camera_index)
+    hub = EventHub()
+    # 효과음은 화면(Electron)이 Web Audio로 재생해 음량 키우기를 적용한다. 화면이 없으면 Windows MCI로 재생.
+    audio_player = RendererAudioService(
+        publish=hub.publish,
+        has_listener=lambda: hub.has_subscribers,
+        boost_provider=lambda: settings_store.load().qr_scan_sound_boost,
+        fallback=WindowsAudioService(),
+    )
+    runtime_manager = create_runtime_manager(camera_index=settings_store.load().camera_index, audio_service=audio_player)
     phone_link = create_phone_link_service(
         runtime_manager, ticket_names_provider=lambda: list(settings_store.load().ticket_product_names or [])
     )
     current_excel = CurrentExcel()
-    hub = EventHub()
     frames = FrameBroadcaster()
     last_result: dict[str, dict | None] = {"value": None}
     # 최근 처리 결과 5건: 화면을 다시 열어도 유지된다(프로세스 메모리, 재시작하면 비움).
@@ -226,7 +234,7 @@ def main() -> int:
                 settings_store=settings_store,
                 debug_store=debug_store,
                 sound_service=ScanSuccessSoundService(),
-                audio_player=WindowsAudioService(),
+                audio_player=audio_player,
                 publish=hub.publish,
             ),
             create_setup_router(

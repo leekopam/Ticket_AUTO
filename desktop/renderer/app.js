@@ -2,6 +2,7 @@
 import { createApi } from './lib/api.js';
 import { connectEvents } from './lib/events.js';
 import { configurePairing } from './lib/pair-dialog.js';
+import { configureSoundPlayer, playSound, stopSound } from './lib/sound-player.js';
 import { createStore } from './lib/store.js';
 
 // 설정 화면은 없앴다: 스캔 사운드·테스트 도구는 티켓 확인의 현장 설정창으로 옮김(옛 #settings 주소는 티켓 확인으로 간다)
@@ -43,6 +44,9 @@ const EVENT_HANDLERS = {
   'devices.changed': () => store.set('devicesChanged', { at: Date.now() }),
   'orders.changed': () => store.set('ordersChanged', { at: Date.now() }),
   'pairing.changed': (data) => store.set('pairPending', data?.pending || 0),
+  // 효과음은 화면이 재생한다(음량 키우기). 백엔드는 무엇을 얼마나 크게 낼지만 알린다.
+  'sound.play': (data) => playSound(data),
+  'sound.stop': () => stopSound(),
   'settings.changed': (data) => {
     if (data?.debug) store.set('debug', data.debug);
     store.set('settingsChanged', { at: Date.now() });
@@ -57,6 +61,7 @@ function connect(connection) {
   const api = createApi(connection);
   ctx = { api, store };
   configurePairing(ctx);
+  configureSoundPlayer(ctx);
   eventClient = connectEvents({
     url: api.eventsUrl,
     token: api.token,

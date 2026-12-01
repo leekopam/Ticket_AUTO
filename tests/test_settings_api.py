@@ -154,6 +154,25 @@ class SettingsApiTest(unittest.TestCase):
         self.assertEqual(kind, "settings.changed")
         self.assertTrue(data["debug"]["offline_scan_mode"])
 
+    def test_sound_options_save_enabled_and_boost(self) -> None:
+        state = self.client.get("/local/v1/settings", headers=HEADERS).json()["sound"]
+        self.assertEqual((state["enabled"], state["boost"], state["boost_levels"]), (True, 100, [100, 150, 200, 300]))
+        saved = self.client.put("/local/v1/settings/sound/options", headers=HEADERS, json={"boost": 200}).json()
+        self.assertEqual((saved["enabled"], saved["boost"]), (True, 200))
+        saved = self.client.put("/local/v1/settings/sound/options", headers=HEADERS, json={"enabled": False}).json()
+        self.assertEqual((saved["enabled"], saved["boost"]), (False, 200))
+        self.assertEqual(self.audio.stopped, 1)  # 끄면 재생 중인 소리도 멈춘다
+        bad = self.client.put("/local/v1/settings/sound/options", headers=HEADERS, json={"boost": 250})
+        self.assertEqual(bad.status_code, 422)
+
+    def test_sound_file_serves_only_managed_sounds(self) -> None:
+        ok = self.client.get("/local/v1/settings/sound/file", headers=HEADERS, params={"path": str(self.sound_dir / "bell.mp3")})
+        self.assertEqual((ok.status_code, ok.content), (200, b"ID3"))
+        outside = Path(self._tmp.name) / "secret.mp3"
+        outside.write_bytes(b"x")
+        denied = self.client.get("/local/v1/settings/sound/file", headers=HEADERS, params={"path": str(outside)})
+        self.assertEqual(denied.status_code, 404)
+
     def test_test_qr_contains_uppercased_test_order(self) -> None:
         data = self.client.post("/local/v1/settings/test-qr", headers=HEADERS, json={"order_number": "demo-002"}).json()
         self.assertTrue(data["payload"].endswith("test_order=DEMO-002"))

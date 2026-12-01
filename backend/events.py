@@ -35,6 +35,12 @@ class EventHub:
         with self._lock:
             return self._seq
 
+    @property
+    def has_subscribers(self) -> bool:
+        """연결된 화면이 있는지(효과음을 화면이 재생할 수 있는지 판단)."""
+        with self._lock:
+            return bool(self._subscribers)
+
     def subscribe(self) -> _Subscriber:
         """현재 이벤트 루프에서 호출한다."""
         subscriber = _Subscriber(loop=asyncio.get_running_loop())

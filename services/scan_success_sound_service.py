@@ -421,6 +421,8 @@ class ScanSuccessSoundService:
             selection = self.select_general_for_event(settings, scan_count=current_count)
         if selection is None:
             return None
+        if settings is not None and not settings.qr_scan_sound_enabled:
+            return None  # 자동 효과음 꺼짐: 누적 카운트는 위에서 이미 셌다(특수 회차가 실제 스캔 수와 맞게)
 
         audio_service = self._audio_service
         if audio_service is None:

@@ -186,6 +186,27 @@ class ScanSuccessSoundServiceTest(unittest.TestCase):
             self.assertEqual(audio_service.played_paths, ["C:/sounds/default.mp3"])
             self.assertEqual(state_store.load_success_count(), 1)
 
+    def test_sound_off_does_not_play_but_keeps_counting(self) -> None:
+        # 현장 설정창 '자동 효과음' 끔: 소리는 내지 않고, 특수 회차가 실제 스캔 수와 맞게 카운트는 센다
+        with TemporaryDirectory() as temp_dir:
+            state_store = ScanSuccessSoundStateStore(str(Path(temp_dir) / "scan_state.json"))
+            audio_service = _FakeAudioService()
+            service = ScanSuccessSoundService(audio_service=audio_service, state_store=state_store, rng=_DeterministicRandom())
+            settings = ReceiptSettings(
+                qr_scan_success_sound_rules=[ScanSuccessSoundRule(name="default.mp3", sound_path="C:/sounds/default.mp3")],
+                qr_scan_sound_enabled=False,
+            )
+            self.assertIsNone(service.play_for_scan_success(settings))
+            self.assertEqual(audio_service.played_paths, [])
+            self.assertEqual(state_store.load_success_count(), 1)
+
+    def test_sound_options_round_trip_and_unknown_boost_reads_as_original(self) -> None:
+        saved = ReceiptSettings(qr_scan_sound_enabled=False, qr_scan_sound_boost=200).to_dict()
+        loaded = ReceiptSettings.from_dict(saved)
+        self.assertEqual((loaded.qr_scan_sound_enabled, loaded.qr_scan_sound_boost), (False, 200))
+        self.assertEqual(ReceiptSettings.from_dict({"qr_scan_sound_boost": 999}).qr_scan_sound_boost, 100)
+        self.assertTrue(ReceiptSettings.from_dict({}).qr_scan_sound_enabled)  # 기존 설정 파일은 켜짐 그대로
+
     def test_play_for_scan_success_can_skip_count_persist_until_later_commit(self) -> None:
         with TemporaryDirectory() as temp_dir:
             state_store = ScanSuccessSoundStateStore(str(Path(temp_dir) / "scan_state.json"))

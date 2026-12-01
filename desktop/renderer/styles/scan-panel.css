@@ -185,9 +185,8 @@
 
 /* 앱: 탭 안 내용 묶음 간격(사운드·카메라 공통) */
 .snd-panel, .scan-camera-pane { display:flex; flex-direction:column; gap:20px; }
-/* 앱: 탭 첫 묶음은 위 고정 영역의 구분선과 겹치지 않게 윗선을 뺀다. 제어 줄은 누적 횟수를 왼쪽, 버튼을 오른쪽 끝에 둔다(전체 켜기 스위치 없음) */
+/* 앱: 탭 첫 묶음은 위 고정 영역의 구분선과 겹치지 않게 윗선을 뺀다 */
 .scan-camera-pane > .scan-settings-group:first-child { border-top:0; padding-top:0; }
-.snd-control #snd-count { margin-right:auto; }
 
 /* 테스트 칸: 테스트 QR 생성(입력칸은 편집 칸과 같은 모양) */
 .snd-test-form { display:flex; align-items:center; gap:8px; }
@@ -197,3 +196,15 @@
 .snd-test-qr:empty { display:none; }
 .snd-test-qr img { display:block; border:1px solid var(--c-line); border-radius:4px; }
 .snd-test-qr small { font-size:var(--snd-small); color:var(--c-text-2); }
+
+/* 제어 줄: 자동 효과음 스위치 왼쪽, 누적 횟수·버튼 오른쪽 */
+/* 음량 키우기: 4단계 칩(선택은 페이지 필터처럼 진한 채움) */
+.snd-boost { display:flex; align-items:center; gap:12px; }
+.snd-boost-title { flex:none; font-size:var(--snd-small); font-weight:600; color:var(--c-text-2); }
+.snd-boost-chips { flex:1; display:grid; grid-template-columns:repeat(4, 1fr); gap:4px; }
+.snd-boost-chip { min-height:32px; padding:0 6px; border:1px solid var(--c-line-strong); border-radius:4px; background:var(--c-surface); color:var(--c-text-1); font:inherit; font-size:var(--snd-small); font-weight:600; font-variant-numeric:tabular-nums; cursor:pointer; }
+.snd-boost-chip:hover { background:var(--c-bg); }
+.snd-boost-chip[aria-checked=true] { background:var(--c-text-1); border-color:var(--c-text-1); color:var(--c-surface); }
+.snd-boost-chip:focus-visible { outline:2px solid var(--c-brand); outline-offset:2px; }
+/* 자동 효과음 꺼짐: 설정은 편집 가능, 쓰지 않는 상태임을 흐림으로 */
+.snd-panel.is-sound-off > :not(.snd-control):not(.snd-test):not(.snd-menu):not(.snd-status) { opacity:.55; }

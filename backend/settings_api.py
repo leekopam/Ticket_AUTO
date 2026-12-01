@@ -14,10 +14,11 @@ from pathlib import Path
 from typing import Callable, Literal
 
 from fastapi import APIRouter, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from backend.local_api import API_PREFIX, error_response
-from models.receipt_settings_model import ScanSuccessSoundRule
+from models.receipt_settings_model import SOUND_BOOST_LEVELS, ScanSuccessSoundRule
 from models.ticket_debug_settings_model import TicketDebugSettings
 from project_paths import ensure_managed_sound_dir, make_project_relative_path, resolve_runtime_file_path
 from services.qr_generator_service import make_test_order_qr_base64
@@ -56,6 +57,11 @@ class SoundRulesBody(BaseModel):
 
 class SoundPathBody(BaseModel):
     sound_path: str = Field(min_length=1, max_length=500)
+
+
+class SoundOptionsBody(BaseModel):
+    enabled: bool | None = None
+    boost: int | None = None
 
 
 class DebugBody(BaseModel):
@@ -101,6 +107,9 @@ def create_settings_router(
         progress = sound_service.describe_special_rule_progresses(settings, current_count=count)
         return {
             "rules": [rule.to_dict() for rule in settings.qr_scan_success_sound_rules],
+            "enabled": settings.qr_scan_sound_enabled,
+            "boost": settings.qr_scan_sound_boost,
+            "boost_levels": list(SOUND_BOOST_LEVELS),
             "count": count,
             "progress": [dataclasses.asdict(item) for item in progress],
             "bundled": sorted(
@@ -177,6 +186,37 @@ def create_settings_router(
         if not audio_player.play_file(body.sound_path):
             return error_response("PLAY_FAILED", "음원을 재생하지 못했어요. 파일이 있는지와 PC 스피커를 확인하세요.", 409)
         return {"ok": True}
+
+    @router.put("/sound/options")
+    def save_sound_options(body: SoundOptionsBody):
+        # 자동 효과음 켜기·끄기, 음량 키우기(%)
+        if body.boost is not None and body.boost not in SOUND_BOOST_LEVELS:
+            return error_response("INVALID_BOOST", "음량은 100·150·200·300% 중 하나여야 해요.", 422)
+        settings = settings_store.load()
+        if body.enabled is not None:
+            settings.qr_scan_sound_enabled = body.enabled
+        if body.boost is not None:
+            settings.qr_scan_sound_boost = body.boost
+        try:
+            settings_store.save(settings)
+        except OSError:
+            logger.warning("효과음 설정 저장 실패", exc_info=True)
+            return error_response("SAVE_FAILED", "효과음 설정을 저장하지 못했어요.", 409)
+        if body.enabled is False:
+            audio_player.stop()
+        changed()
+        return sound_state()
+
+    @router.get("/sound/file")
+    def sound_file(path: str):
+        # 화면 재생기(Web Audio)가 받아 가는 음원. 등록된 음원과 관리 음원 폴더 안의 파일만 내준다(임의 경로 차단).
+        target = resolve_runtime_file_path(path).expanduser()
+        registered = {rule.sound_path for rule in settings_store.load().qr_scan_success_sound_rules}
+        sound_dir = ensure_managed_sound_dir().resolve()
+        allowed = path in registered or sound_dir in target.resolve().parents
+        if not allowed or not target.is_file() or target.suffix.lower() not in SOUND_EXTENSIONS:
+            return error_response("SOUND_NOT_FOUND", "음원 파일을 찾지 못했어요.", 404)
+        return FileResponse(target)
 
     @router.post("/sound/reveal")
     def reveal_sound(body: SoundPathBody):

@@ -6,9 +6,13 @@ const { launchApp } = require('./launch');
 
 const rule = (name, extra = {}) => ({ name, sound_path: `Resources/sound/${name}.mp3`, enabled: true, weight: 50, trigger_type: 'always', trigger_value: '', ...extra });
 
+const opts = { enabled: true, boost: 100 };
 function soundState(rules) {
   return {
     rules,
+    enabled: opts.enabled,
+    boost: opts.boost,
+    boost_levels: [100, 150, 200, 300],
     count: 7,
     progress: [{ sound_name: '특수', trigger_label: '10회마다', next_target_count: 10, remaining_count: 3, progress_value: 0.7, current_count: 7, trigger_type: 'every_n' }],
     bundled: [],
@@ -32,6 +36,7 @@ async function mockSettings(page) {
       return;
     }
     if (path.endsWith('/sound/rules')) rules = body.rules;
+    if (path.endsWith('/sound/options')) Object.assign(opts, body);
     const json = path === '/local/v1/settings'
       ? { sound: soundState(rules), debug: { count_scan_success_as_processed: false, play_sound_for_duplicate_received_qr: false, offline_scan_mode: false } }
       : path.endsWith('/settings/debug') ? body
@@ -100,6 +105,20 @@ test('현장 설정창 사운드 탭: 진행 표시·켜기·확률·위치 열�
       page.getByRole('menuitem', { name: '파일 위치 열기' }).click(),
     ]);
     expect(sent.at(-1)).toEqual({ path: '/local/v1/settings/sound/reveal', body: { sound_path: 'Resources/sound/특수.mp3' } });
+
+    // 자동 효과음 켜기·끄기와 음량 키우기: 누르면 바로 저장, 꺼지면 아래 설정이 흐려진다(편집은 가능)
+    await page.getByRole('switch', { name: '자동 효과음' }).click();
+    await expect.poll(() => sent.filter((item) => item.path.endsWith('/sound/options')).length).toBe(1);
+    expect(sent.at(-1).body).toEqual({ enabled: false });
+    await expect(page.locator('.snd-panel')).toHaveClass(/is-sound-off/);
+    await page.getByRole('switch', { name: '자동 효과음' }).click();
+    await expect(page.locator('.snd-panel')).not.toHaveClass(/is-sound-off/);
+    await page.getByRole('radio', { name: '200%' }).click();
+    await expect(page.getByRole('radio', { name: '200%' })).toHaveAttribute('aria-checked', 'true');
+    expect(sent.at(-1).body).toEqual({ boost: 200 });
+    await page.getByRole('radio', { name: '200%' }).press('ArrowRight');
+    await expect(page.getByRole('radio', { name: '300%' })).toBeFocused();
+    expect(sent.at(-1).body).toEqual({ boost: 300 });
 
     // 테스트 칸(설정 화면에서 옮김): 오프라인 스캔 켜기와 테스트 QR 생성
     await page.locator('.snd-test > summary').click();

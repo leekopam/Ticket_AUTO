@@ -13,13 +13,13 @@ from services.phone_link_service import PhoneLinkService
 from services.ticket_runtime_manager import TicketRuntimeManager
 
 
-def create_runtime_app_factory(camera_index: int = 0) -> Callable[[], Application]:
+def create_runtime_app_factory(camera_index: int = 0, audio_service=None) -> Callable[[], Application]:
     """선택한 카메라로 티켓 확인 런타임을 만드는 팩토리. 별도 Tk 주문창은 띄우지 않는다."""
-    return partial(Application, show_order_window=False, camera_index=camera_index)
+    return partial(Application, show_order_window=False, camera_index=camera_index, audio_service=audio_service)
 
 
-def create_runtime_manager(*, camera_index: int = 0) -> TicketRuntimeManager:
-    return TicketRuntimeManager(app_factory=create_runtime_app_factory(camera_index))
+def create_runtime_manager(*, camera_index: int = 0, audio_service=None) -> TicketRuntimeManager:
+    return TicketRuntimeManager(app_factory=create_runtime_app_factory(camera_index, audio_service))
 
 
 def create_phone_link_service(

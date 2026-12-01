@@ -1,6 +1,7 @@
 // 티켓 확인 사이드 패널의 '사운드' 탭: 특수 효과음 진행 · 기본 랜덤 확률 · 음원 목록(펼침 편집) · 추가 · 테스트.
 // 설정 화면과 같은 API(/local/v1/settings)를 쓴다. 확률 재분배는 서버가 한다(켜기·조건·삭제는 균등, 확률 입력은 그 값 유지).
 import { confirmAction, el } from '../lib/dom.js';
+import { preloadSounds } from '../lib/sound-player.js';
 
 // 아이콘: Lucide 모양(ISC 라이선스) SVG 고정 문자열. 이모지·특수 기호는 OS마다 모양이 달라 쓰지 않는다.
 const PATHS = {
@@ -72,13 +73,28 @@ export function createSoundPanel({ api }) {
   const view = { sound: null, debug: null, editAt: -1, draft: null, error: '', playing: '', busy: false, flash: new Set(), prevProgress: new Map(), listKey: '', pendingFocus: null };
   const status = el('p', { className: 'snd-status', role: 'status' });
 
-  // ── ① 제어 줄: 누적 횟수 · 재생 중지 · 더보기(초기화) ──
+  // ── ① 제어 줄: 자동 효과음 켜기 · 누적 횟수 · 재생 중지 · 더보기(초기화) ──
   const countText = el('span', { id: 'snd-count' });
   const [moreBtn, moreMenuEl] = moreMenu('사운드 더보기', [
     { text: '카운트 초기화', onclick: () => confirmThen({ title: '사운드 카운트 초기화', detail: '특수 효과음 진행만 0회부터 다시 셉니다. 수령 기록은 그대로예요.', confirmLabel: '카운트 초기화' }, () => api.post('/settings/sound/count-reset'), moreBtn) },
     { text: '전체 규칙 초기화', danger: true, onclick: () => confirmThen({ title: '전체 음원 규칙 초기화', detail: '등록한 음원 규칙을 모두 지웁니다. 수령 기록·누적 카운트와 음원 파일은 그대로예요.', confirmLabel: '전체 초기화', danger: true }, () => api.post('/settings/sound/rules-reset'), moreBtn) },
   ]);
-  const control = el('div', { className: 'snd-control' }, countText, iconBtn('재생 중지', 'stop', () => stopPreview(), { className: 'snd-stop' }), moreBtn);
+  const enabledSwitch = switchInput('자동 효과음', true, (on) => saveOptions({ enabled: on }, enabledSwitch));
+  const control = el('div', { className: 'snd-control' },
+    el('label', { className: 'snd-switch' }, enabledSwitch, el('span', {}, '자동 효과음')),
+    countText, iconBtn('재생 중지', 'stop', () => stopPreview(), { className: 'snd-stop' }), moreBtn);
+  // 음량 키우기(공연장이 시끄러울 때): 원래 음원 대비 %. 누르면 바로 저장, 좌우 화살표로도 바꾼다.
+  const boostChips = el('div', { className: 'snd-boost-chips' });
+  const boostRow = el('div', { className: 'snd-boost', role: 'radiogroup', 'aria-labelledby': 'snd-boost-title' },
+    el('span', { id: 'snd-boost-title', className: 'snd-boost-title' }, '음량'), boostChips);
+  boostChips.addEventListener('keydown', (event) => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || !view.sound) return;
+    event.preventDefault();
+    const levels = view.sound.boost_levels;
+    const i = levels.indexOf(view.sound.boost) + (event.key === 'ArrowRight' ? 1 : -1);
+    const next = levels[Math.max(0, Math.min(levels.length - 1, i))];
+    if (next !== view.sound.boost) saveOptions({ boost: next }, null, next);
+  });
 
   // ── ② 다음 특수 효과음 ──
   const progressList = el('div', { className: 'snd-progress', role: 'list' });
@@ -134,7 +150,7 @@ export function createSoundPanel({ api }) {
     el('label', { className: 'snd-switch' }, dbgOffline, el('span', {}, '오프라인 스캔 · 기록 안 함')),
     qrForm, qrOut);
 
-  const element = el('div', { className: 'snd-panel' }, control, moreMenuEl, status, progressSection, randomSection, listSection, menuHost, testSection);
+  const element = el('div', { className: 'snd-panel' }, control, boostRow, moreMenuEl, status, progressSection, randomSection, listSection, menuHost, testSection);
 
   // ── 서버 호출: 가장 최근 요청의 결과만 상태 문구에 쓴다 ──
   let callSeq = 0;
@@ -392,9 +408,38 @@ export function createSoundPanel({ api }) {
     testBadge.hidden = !(d.count_scan_success_as_processed || d.play_sound_for_duplicate_received_qr || d.offline_scan_mode);
   }
 
+  // 켜기·음량 저장. 실패하면 화면을 저장된 값으로 되돌린다.
+  async function saveOptions(patch, focusAfter, focusBoost) {
+    try {
+      applySound(await api.put('/settings/sound/options', patch));
+      status.textContent = '';
+    } catch (error) {
+      status.textContent = error.message;
+      draw();
+    }
+    if (focusAfter) focusAfter.focus();
+    if (focusBoost) boostChips.querySelector(`[data-boost="${focusBoost}"]`)?.focus();
+  }
+
+  function drawOptions(sound) {
+    enabledSwitch.checked = sound.enabled;
+    // 꺼져 있으면 아래 설정은 편집할 수 있게 두고, 쓰지 않는 상태임을 흐림으로 보인다
+    element.classList.toggle('is-sound-off', !sound.enabled);
+    const key = `${sound.boost_levels.join()}:${sound.boost}`;
+    if (boostChips.dataset.key === key) return;
+    const hadFocus = boostChips.contains(document.activeElement);
+    boostChips.dataset.key = key;
+    boostChips.replaceChildren(...sound.boost_levels.map((v) => el('button', {
+      type: 'button', className: 'snd-boost-chip', role: 'radio', 'aria-checked': String(v === sound.boost), tabIndex: v === sound.boost ? 0 : -1,
+      dataset: { boost: String(v) }, onclick: () => { if (v !== view.sound.boost) saveOptions({ boost: v }, null, v); },
+    }, `${v}%`)));
+    if (hadFocus) boostChips.querySelector('[aria-checked="true"]')?.focus();
+  }
+
   function draw(force = false) {
     const sound = view.sound;
     if (!sound) return;
+    drawOptions(sound);
     countText.textContent = `누적 ${sound.count.toLocaleString()}회`;
     drawProgress(sound);
     drawStack(sound);
@@ -409,6 +454,7 @@ export function createSoundPanel({ api }) {
     }
     if (view.editAt >= sound.rules.length) view.editAt = -1;
     view.sound = sound;
+    preloadSounds(sound.rules.filter((r) => r.enabled).map((r) => r.sound_path)); // 첫 스캔 소리가 늦지 않게
     draw();
   }
 
