@@ -53,6 +53,14 @@ test('티켓 확인 화면이 명단 현황과 중지 상태의 조작을 보여
     await page.keyboard.press('Escape');
     await expect(doorTab).toHaveAttribute('aria-expanded', 'false');
 
+    // 굿즈 칩 규칙: 처음 처리는 '굿즈 N'(강조), 중복(이미 지급)은 회색 '지급됨', 좁은 최근 처리 줄은 '지급됨'만
+    const chips = await page.evaluate(async () => {
+      const { goodsChip } = await import('./lib/goods.js');
+      const given = goodsChip(3, { given: true });
+      return [goodsChip(3).textContent, goodsChip(3).className, given.textContent, given.className, goodsChip(3, { given: true, compact: true }).textContent];
+    });
+    expect(chips).toEqual(['굿즈 3', 'goods-chip', '굿즈 3 · 지급됨', 'goods-chip is-given', '지급됨']);
+
     // 스캔 중지는 빨간 채움(시작 파랑과 짝). 중지 상태라 숨어 있어도 모양은 정해져 있다.
     await expect(page.locator('#change-roster')).toHaveClass(/\bstop\b/);
     await expect(page.locator('#start-operation')).toHaveClass(/\bprimary\b/);

@@ -77,7 +77,8 @@ body.platform-desktop[data-template],body.platform-mobile[data-template]{--fs-bo
 .ticket-classify-actions { display:flex; justify-content:flex-end; gap:8px; }
 
 /* 굿즈 구매 강조: 굿즈 전용 색 하나 + 쇼핑백 아이콘 + 수량 글자(색만으로 구분하지 않음) */
-:root { --c-goods:#6B3FD4; --c-goods-tint:#F2EDFD; }
+/* 청록: 처리 초록·선택 파랑·확인 필요 노랑·실패 빨강·중복 보라(--c-info)와 겹치지 않는 굿즈 전용 색 */
+:root { --c-goods:#0B7285; --c-goods-tint:#E3F5F7; }
 .goods-chip { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:4px; background:var(--c-goods-tint); color:var(--c-goods); font-size:14px; font-weight:600; line-height:20px; white-space:nowrap; vertical-align:middle; }
 .goods-chip-icon { display:inline-flex; }
 .goods-chip svg { flex:none; width:14px; height:14px; }
@@ -86,7 +87,9 @@ body.platform-desktop[data-template],body.platform-mobile[data-template]{--fs-bo
 .goods-flag .goods-chip { padding:4px 10px; font-size:16px; }
 .goods-flag .goods-chip svg { width:16px; height:16px; }
 .row-identity { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; min-width:0; }
-.recent-name .goods-chip { margin-left:8px; }
+.recent-name:has(.goods-chip) { display:flex; align-items:center; gap:8px; overflow:visible; }
+.recent-name-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.recent-name .goods-chip { flex:none; }
 .goods-heading { margin:0 0 8px; color:var(--c-goods); font-size:16px; font-weight:600; }
 .platform-desktop[data-view=scan] .scan-result.has-goods .purchase-items { border-left:3px solid var(--c-goods); }
 
@@ -100,3 +103,7 @@ body.platform-desktop[data-template],body.platform-mobile[data-template]{--fs-bo
 .test-mode-badge[hidden] { display:none; }
 .test-mode-badge.is-offline { background:var(--c-warning); border-color:var(--c-warning); color:#fff; }
 .test-mode-badge:focus-visible { outline:2px solid var(--c-brand); outline-offset:2px; }
+
+/* 중복 스캔(이미 처리): 굿즈 강조를 끄고 '지급됨'으로 — 두 번 건네기 방지 */
+.goods-chip.is-given { background:var(--c-bg); color:var(--c-text-2); }
+.platform-desktop[data-view=scan] .scan-result.goods-given .goods-heading { color:var(--c-text-2); }

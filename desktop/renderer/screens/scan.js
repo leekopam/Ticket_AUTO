@@ -175,13 +175,18 @@ export function mount(root, { api, store }) {
     receivedAt.hidden = !order.received_at;
     receivedAt.textContent = order.received_at ? `수령 시각 ${order.received_at}` : '';
     purchase.hidden = !order.goods_items.length;
-    // 굿즈를 산 주문은 이름 아래 굿즈 수량과 굿즈 칸 강조(입장권은 빼고 센다)
-    const goodsQuantity = order.goods_quantity || 0;
-    resultGoods.hidden = !goodsQuantity;
-    resultGoods.replaceChildren(...(goodsQuantity ? [goodsChip(goodsQuantity)] : []));
-    purchaseTitle.textContent = `굿즈 ${goodsQuantity}개`;
-    result.classList.toggle('has-goods', goodsQuantity > 0);
+    // 이미 받은 주문을 다시 찍은 경우(곧 '중복' 판정)는 처음부터 '지급됨'으로 그린다(강조가 잠깐 보이지 않게)
+    drawGoods(order.goods_quantity || 0, order.received);
     goodsLines.replaceChildren(...order.goods_items.map((item) => el('div', { className: 'goods-line' }, el('span', {}, item))));
+  }
+
+  // 굿즈를 산 주문은 이름 아래 굿즈 수량과 굿즈 칸 강조(입장권은 빼고 센다). 중복이면 회색 '지급됨'.
+  function drawGoods(quantity, given) {
+    resultGoods.hidden = !quantity;
+    resultGoods.replaceChildren(...(quantity ? [goodsChip(quantity, { given })] : []));
+    purchaseTitle.textContent = given ? `굿즈 ${quantity}개 · 지급됨` : `굿즈 ${quantity}개`;
+    result.classList.toggle('has-goods', quantity > 0 && !given);
+    result.classList.toggle('goods-given', quantity > 0 && given);
   }
 
   function drawOutcome(outcome) {
@@ -206,6 +211,7 @@ export function mount(root, { api, store }) {
     } else if (!view.noteFromRuntime) {
       statusNote.textContent = ''; // 로그인 대기·오류 사유는 판정으로 지우지 않는다
     }
+    if (sameOrder) drawGoods(view.lastResult.goods_quantity || 0, kind === 'duplicate');
     // 판정한 주문이 화면의 주문과 다르면 직전 손님 정보를 지운다.
     if (!sameOrder) {
       view.lastResult = null;
@@ -217,7 +223,7 @@ export function mount(root, { api, store }) {
       ticketLine.hidden = true;
       purchase.hidden = true;
       resultGoods.hidden = true;
-      result.classList.remove('has-goods');
+      result.classList.remove('has-goods', 'goods-given');
     }
   }
 
@@ -229,7 +235,9 @@ export function mount(root, { api, store }) {
       const name = item.name || unknownName || item.order_id || '주문 확인 불가';
       return el('li', { className: 'recent-row' },
         el('span', { className: 'recent-time' }, (item.at || '').slice(0, 5)),
-        el('span', { className: 'recent-name' }, reason && name !== reason ? `${name} · ${reason}` : name, item.goods_quantity ? goodsChip(item.goods_quantity) : null),
+        // 이름은 말줄임, 굿즈 칩은 잘리지 않게 이름 글자를 따로 감싼다
+        el('span', { className: 'recent-name' }, el('span', { className: 'recent-name-text' }, reason && name !== reason ? `${name} · ${reason}` : name),
+          item.goods_quantity ? goodsChip(item.goods_quantity, { given: item.outcome === 'already_processed', compact: true }) : null),
         badge);
     }));
     recentEmpty.hidden = items.length > 0;
