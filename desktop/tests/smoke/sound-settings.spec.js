@@ -105,6 +105,14 @@ test('음원 목록 켜기·확률·순서·위치 열기와 티켓 확인 진�
     await expect(prog.locator('.snd-prog-next')).toHaveText('다음 10회');
     await expect(prog.locator('progress')).toHaveJSProperty('value', 0.7);
     await expect(page.locator('.snd-row .snd-name')).toHaveText(['A', '특수', 'B']);
+    // 긴 이름이어도 줄이 목록 폭을 넘지 않는다(넘치면 스위치·더보기가 잘리던 회귀)
+    const rowFits = await page.evaluate(() => {
+      document.querySelector('.snd-row .snd-name').textContent = '[테토] 아리가또 (일본어) 공연 입장 축하 음성 아주 긴 이름';
+      const list = document.querySelector('.snd-list').getBoundingClientRect();
+      return [...document.querySelectorAll('.snd-row-line')].every((line) => line.querySelector('.snd-more').getBoundingClientRect().right <= list.right);
+    });
+    expect(rowFits).toBe(true);
+    await page.locator('.snd-row .snd-name').first().evaluate((node) => { node.textContent = 'A'; });
     await page.locator('#scan-settings').screenshot({ path: test.info().outputPath('scan-sound-panel.png') });
 
     // 설정창에서도 같은 규칙으로 저장한다: 켜기는 equal, 확률 입력은 edit(고친 줄 번호), 위치 열기는 그 음원

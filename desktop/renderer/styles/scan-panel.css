@@ -132,7 +132,7 @@
 .scan-settings .c0 { background:#0462D1; } .scan-settings .c1 { background:#7FB0EC; } .scan-settings .c2 { background:#0A3F86; } .scan-settings .c3 { background:#B7D2F4; } .scan-settings .c4 { background:#3F87DF; } .scan-settings .c5 { background:#5C6F86; }
 
 /* ④ 음원 목록: 한 테두리 안의 구분선 목록(카드 안 카드 대신) */
-.snd-list { display:grid; border:1px solid var(--c-line); border-radius:8px; overflow:hidden; background:var(--c-surface); }
+.snd-list { display:grid; grid-template-columns:minmax(0,1fr); border:1px solid var(--c-line); border-radius:8px; overflow:hidden; background:var(--c-surface); }
 .snd-list:empty { display:none; }
 .snd-row { border-top:1px solid var(--c-line); }
 .snd-row:first-child { border-top:0; }
