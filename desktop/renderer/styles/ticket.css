@@ -146,3 +146,10 @@ body.platform-desktop[data-template],body.platform-mobile[data-template]{--fs-bo
 .pair-request.is-done .pair-request-name::before { content:""; flex:none; width:16px; height:16px; background:var(--c-success); -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/contain no-repeat; mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/contain no-repeat; }
 .pair-foot { display:flex; justify-content:flex-end; gap:8px; }
 #device-manager .section-head #issue-qr { margin-left:auto; }
+/* 방화벽: 핫스팟·공용 Wi-Fi 접속 차단 안내와 허용 버튼(경고색 한 줄) */
+.pair-firewall { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px 10px; width:100%; padding:8px 12px; border-radius:4px; background:var(--c-warning-tint); color:var(--c-warning-tint-text); font-size:14px; font-weight:600; }
+.pair-firewall[hidden] { display:none; }
+.pair-firewall:not(:has(.btn)) { background:none; }
+.pair-firewall .btn { height:32px; min-height:32px; padding:0 12px; }
+.pair-firewall .is-ok { color:var(--c-success-tint-text); }
+.pair-firewall .is-error { flex-basis:100%; text-align:center; color:var(--c-danger-tint-text); font-weight:400; }

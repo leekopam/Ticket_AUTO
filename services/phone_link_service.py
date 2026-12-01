@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import logging
 from pathlib import Path
 import threading
 from typing import Callable
@@ -38,6 +39,9 @@ def pairing_qr_png_base64(payload: dict) -> str:
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
     return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+logger = logging.getLogger(__name__)
 
 
 class PhoneLinkService:
@@ -96,18 +100,13 @@ class PhoneLinkService:
                     "Ticket_AUTO가 이미 실행 중이거나 다른 프로그램이 이 포트를 "
                     "사용 중일 수 있습니다. 중복 실행 창을 닫은 뒤 다시 시도해주세요."
                 )
-            ips = detect_lan_ips()
-            if not ips:
+            try:
+                addr, alt_addrs = self._serving_addrs()
+            except RuntimeError:
                 server.stop()
-                raise RuntimeError("LAN 주소를 찾지 못했습니다. 네트워크 연결 상태를 확인해주세요.")
-
-            # 기기가 실제 도달할 주소를 고른다 — getaddrinfo 순서는 무작위라
-            # WSL·가상 어댑터가 QR에 실리는 사고(연결시간 초과)를 막는다.
-            ordered = order_serving_ips(ips)
+                raise
             join_code = self._pairing.issue_join_code()
             generation, _ = DatasetTracker(excel).current()
-            addr = f"https://{ordered[0]}:{self._port}"
-            alt_addrs = [f"https://{ip}:{self._port}" for ip in ordered[1:]]
             self._payload = build_pairing_qr_payload(
                 addr, fingerprint, join_code, generation, alt_addrs=alt_addrs
             )
@@ -122,12 +121,35 @@ class PhoneLinkService:
             self._payload = {**self._payload, "join_code": self._pairing.issue_join_code()}
             return self._payload
 
+    def _serving_addrs(self) -> tuple[str, list[str]]:
+        """휴대폰이 접속할 주소(기본·예비). 켜진 핫스팟 > 인터넷 어댑터 > 실제 어댑터 순(가상 어댑터는 뒤)."""
+        ips = detect_lan_ips()
+        if not ips:
+            raise RuntimeError("LAN 주소를 찾지 못했습니다. 네트워크 연결 상태를 확인해주세요.")
+        # 기기가 실제 도달할 주소를 고른다 — getaddrinfo 순서는 무작위라
+        # WSL·가상 어댑터가 QR에 실리는 사고(연결시간 초과)를 막는다.
+        ordered = order_serving_ips(ips)
+        return f"https://{ordered[0]}:{self._port}", [f"https://{ip}:{self._port}" for ip in ordered[1:]]
+
     def open_pairing_session(self, ttl_sec: float) -> dict:
-        """'휴대폰 추가' 팝업을 열 때: 새 일회용 참가 코드(ttl_sec 동안 유효)로 QR 페이로드를 만든다. 서버가 꺼져 있으면 시작한다."""
+        """'휴대폰 추가' 팝업을 열 때: 새 일회용 참가 코드(ttl_sec 동안 유효)로 QR 페이로드를 만든다. 서버가 꺼져 있으면 시작한다.
+
+        서버를 켠 뒤 핫스팟을 켜거나 Wi-Fi를 바꿔도 QR에 지금 주소가 실리게 매번 주소를 다시 구한다
+        (서버는 0.0.0.0에서 듣고 있어 새 주소로도 바로 접속된다). 주소를 못 구하면 기존 주소를 쓴다.
+        """
         with self._lock:
             if self._server is None or self._payload is None:
                 self.start()
-            self._payload = {**self._payload, "join_code": self._pairing.issue_join_code(ttl_sec)}
+            payload = self._payload
+            try:
+                addr, alt_addrs = self._serving_addrs()
+            except Exception:
+                logger.warning("연결 주소를 다시 구하지 못해 기존 주소로 QR을 만듭니다", exc_info=True)
+                addr, alt_addrs = str(payload["addr"]), list(payload.get("alt_addrs") or [])
+            self._payload = build_pairing_qr_payload(
+                addr, str(payload["cert_sha256"]), self._pairing.issue_join_code(ttl_sec),
+                str(payload["dataset_generation"]), alt_addrs=alt_addrs,
+            )
             return self._payload
 
     def close_pairing_session(self) -> None:

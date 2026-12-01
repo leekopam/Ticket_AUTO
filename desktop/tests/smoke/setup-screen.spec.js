@@ -62,9 +62,13 @@ test('연결 화면이 서버·품질·휴대폰 영역을 보여 주고 위험 
     const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
     const pairCalls = [];
     let phoneScanned = false;
-    await page.route((url) => url.pathname.startsWith('/local/v1/setup/pairing'), async (route) => {
+    const isPairingApi = (url) => url.pathname.startsWith('/local/v1/setup/pairing') || url.pathname.startsWith('/local/v1/setup/firewall');
+    await page.route(isPairingApi, async (route) => {
       const path = new URL(route.request().url()).pathname;
       pairCalls.push(`${route.request().method()} ${path}`);
+      // 방화벽: 공용 망 차단으로 응답해 안내·허용 버튼을 확인한다(실제 방화벽은 바꾸지 않는다)
+      if (path.endsWith('/firewall')) return route.fulfill({ json: { public_blocked: true } });
+      if (path.endsWith('/firewall/allow')) return route.fulfill({ json: { public_blocked: false } });
       if (path.endsWith('/session')) return route.fulfill({ json: { png_base64: PNG, addr: 'https://192.168.0.10:8765', expires_in: 180 } });
       if (path.endsWith('/pending')) {
         const approved = pairCalls.some((c) => c.endsWith('/approve'));
@@ -80,6 +84,10 @@ test('연결 화면이 서버·품질·휴대폰 영역을 보여 주고 위험 
     // 연결 QR은 73칸이라 280px 미만이면 휴대폰이 읽지 못한다(144px 회귀 방지)
     expect(await pairDialog.locator('.pair-qr').evaluate((n) => n.getBoundingClientRect().width)).toBeGreaterThanOrEqual(280);
     await expect(pairDialog.locator('[data-pair-left]')).toHaveText(/^[0-3]:\d\d$/);
+    await expect(pairDialog.locator('.pair-firewall')).toContainText('핫스팟·공용 Wi-Fi 접속 차단됨');
+    await pairDialog.locator('.pair-firewall').getByRole('button', { name: '허용' }).click();
+    await expect(pairDialog.locator('.pair-firewall')).toHaveText('방화벽 허용됨');
+    expect(pairCalls).toContain('POST /local/v1/setup/firewall/allow');
     const offset = await pairDialog.evaluate((d) => { const r = d.getBoundingClientRect(); return Math.round(Math.abs((r.left + r.right) / 2 - innerWidth / 2) + Math.abs((r.top + r.bottom) / 2 - innerHeight / 2)); });
     expect(offset).toBeLessThanOrEqual(2);
     phoneScanned = true; // 휴대폰이 QR을 찍어 요청이 들어옴
@@ -94,7 +102,7 @@ test('연결 화면이 서버·품질·휴대폰 영역을 보여 주고 위험 
     await expect(page.locator('#issue-qr')).toBeFocused();
     await expect.poll(() => pairCalls.includes('POST /local/v1/setup/pairing/session/close')).toBe(true);
     expect(pairCalls).toContain('POST /local/v1/setup/pairing/t-1/approve');
-    await page.unroute((url) => url.pathname.startsWith('/local/v1/setup/pairing'));
+    await page.unroute(isPairingApi);
 
     await page.screenshot({ path: test.info().outputPath('setup-screen.png'), fullPage: true });
   } finally {

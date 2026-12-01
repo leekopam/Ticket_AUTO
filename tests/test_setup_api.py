@@ -98,13 +98,30 @@ class FakeQuality:
         return InternetQualityState("good", 24, 3, 0.0, (21, 26, 24), "12:00:00")
 
 
+class FakeFirewall:
+    def __init__(self) -> None:
+        self.blocked: bool | None = True
+        self.checks = 0
+        self.allow_ok = True
+
+    def public_inbound_blocked(self):
+        self.checks += 1
+        return self.blocked
+
+    def allow_public_inbound(self):
+        if self.allow_ok:
+            self.blocked = False
+        return self.allow_ok
+
+
 class SetupApiTest(unittest.TestCase):
     def setUp(self) -> None:
         self.hub = EventHub()
         self.phone = FakePhoneLink()
+        self.firewall = FakeFirewall()
         router = create_setup_router(
             phone_link=self.phone, excel_provider=FakeExcel, ticket_names_provider=list,
-            quality_monitor=FakeQuality(), hub=self.hub,
+            quality_monitor=FakeQuality(), hub=self.hub, firewall=self.firewall,
         )
         app = create_local_api_app(
             token=TOKEN, port=PORT, hub=self.hub, snapshot_provider=dict,
@@ -155,6 +172,22 @@ class SetupApiTest(unittest.TestCase):
         seq_before = self.hub.seq
         self.assertEqual(self.client.post("/local/v1/setup/pairing/ticket-1/approve", headers=HEADERS).status_code, 200)
         self.assertEqual(self.hub.seq, seq_before + 2)  # devices.changed + pairing.changed
+
+    def test_firewall_state_is_cached_and_allow_updates_it(self) -> None:
+        # 확인은 8~9초라 기억해 두고, 허용하면 바로 풀린 상태를 돌려준다
+        self.assertEqual(self.client.get("/local/v1/setup/firewall", headers=HEADERS).json(), {"public_blocked": True})
+        self.client.get("/local/v1/setup/firewall", headers=HEADERS)
+        self.assertEqual(self.firewall.checks, 1)
+        self.firewall.allow_ok = False
+        denied = self.client.post("/local/v1/setup/firewall/allow", headers=HEADERS)
+        self.assertEqual(denied.status_code, 409)
+        self.firewall.allow_ok = True
+        self.assertEqual(self.client.post("/local/v1/setup/firewall/allow", headers=HEADERS).json(), {"public_blocked": False})
+        self.assertEqual(self.client.get("/local/v1/setup/firewall", headers=HEADERS).json(), {"public_blocked": False})
+
+    def test_unknown_firewall_state_does_not_warn(self) -> None:
+        self.firewall.blocked = None
+        self.assertEqual(self.client.get("/local/v1/setup/firewall", headers=HEADERS).json(), {"public_blocked": False})
 
     def test_approve_expired_ticket_reports_reason(self) -> None:
         ok = self.client.post("/local/v1/setup/pairing/ticket-1/approve", headers=HEADERS)

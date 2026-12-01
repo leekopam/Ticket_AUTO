@@ -102,6 +102,35 @@ def test_start_advertises_reachable_addr_not_virtual(service, monkeypatch):
     assert payload["alt_addrs"] == [f"https://172.27.208.1:{port}"]
 
 
+def test_pairing_session_uses_current_addresses_after_hotspot_turns_on(service, monkeypatch):
+    """서버를 켠 뒤 핫스팟을 켜도 '휴대폰 추가' QR에 핫스팟 주소(192.168.137.x)가 맨 앞에 실린다.
+
+    예전에는 주소를 서버 시작 때 한 번만 구해, 나중에 켠 인터넷 없는 핫스팟의 휴대폰이 접속하지 못했다.
+    """
+    lan = {"InterfaceAlias": "이더넷", "IPAddress": "192.168.31.233"}
+    snap = {"Addresses": [lan], "Profiles": [], "Adapters": [{"Name": "이더넷", "InterfaceDescription": "Realtek", "Status": "Up"}]}
+    ips = ["192.168.31.233"]
+    monkeypatch.setattr("services.phone_link_service.detect_lan_ips", lambda: list(ips))
+    monkeypatch.setattr("services.network_path_service._collect_snapshot", lambda: snap)
+    first = service.start()
+    port = first["addr"].rsplit(":", 1)[1]
+    assert first["addr"] == f"https://192.168.31.233:{port}"
+
+    ips.append("192.168.137.1")  # 노트북 핫스팟 켜짐
+    snap["Addresses"] = [lan, {"InterfaceAlias": "로컬 영역 연결* 2", "IPAddress": "192.168.137.1"}]
+    session = service.open_pairing_session(180)
+    assert session["addr"] == f"https://192.168.137.1:{port}"
+    assert session["alt_addrs"] == [f"https://192.168.31.233:{port}"]
+    assert session["cert_sha256"] == first["cert_sha256"] and session["join_code"] != first["join_code"]
+
+
+def test_pairing_session_keeps_previous_addresses_when_detection_fails(service, monkeypatch):
+    first = service.start()
+    monkeypatch.setattr("services.phone_link_service.detect_lan_ips", lambda: [])
+    session = service.open_pairing_session(180)
+    assert session["addr"] == first["addr"]
+
+
 def test_real_tls_pairing_roundtrip(service):
     payload = service.start()
     addr = f"https://127.0.0.1:{payload['addr'].rsplit(':', 1)[1]}"

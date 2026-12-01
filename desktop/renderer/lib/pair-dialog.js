@@ -37,7 +37,7 @@ async function refreshPendingCount() {
 /** start: 'qr'(새 QR부터) | 'request'(대기 요청부터, 없으면 새 QR) */
 export async function openPairDialog(start = 'qr') {
   if (!api || view) return;
-  view = { mode: 'qr', note: '', noteError: false, qr: null, expiresAt: 0, requests: [], approved: [], opener: document.activeElement, busy: false, timer: 0, polled: 0, off: null };
+  view = { mode: 'qr', note: '', noteError: false, qr: null, expiresAt: 0, requests: [], approved: [], opener: document.activeElement, busy: false, timer: 0, polled: 0, off: null, firewall: null, firewallSlot: null };
   dialog = el('dialog', { className: 'pc-paper pair-dialog', 'aria-labelledby': 'pair-dialog-title' });
   dialog.addEventListener('close', onClose);
   document.body.append(dialog);
@@ -49,9 +49,50 @@ export async function openPairDialog(start = 'qr') {
   else await issueQr();
   render();
   if (!view) return;
+  checkFirewall(); // 8~9초 걸리므로 QR을 먼저 보이고 뒤에서 확인한다
   view.timer = setInterval(tick, TICK_MS);
   // 새 요청 알림(pairing.changed)이 오면 바로 목록을 다시 읽는다
   view.off = store.subscribe((_state, area) => { if (area === 'pairPending') syncRequests(); });
+}
+
+// 방화벽: 핫스팟·공용 Wi-Fi에서 휴대폰 접속이 막혀 있으면 QR 아래에 알리고 허용 버튼을 둔다(관리자 확인 창이 뜬다).
+// 팝업 전체를 다시 그리면 초점이 튀므로 자리(firewallSlot)만 채운다.
+async function checkFirewall() {
+  try {
+    const { public_blocked: blocked } = await api.get('/setup/firewall');
+    if (!view) return;
+    view.firewall = blocked ? 'blocked' : 'ok';
+    drawFirewall();
+  } catch (error) {
+    console.warn('방화벽 상태를 확인하지 못함', error);
+  }
+}
+
+function drawFirewall(message = '', isError = false) {
+  const slot = view?.firewallSlot;
+  if (!slot) return;
+  if (view.firewall === 'blocked') {
+    const allow = button('허용', () => allowFirewall(allow));
+    slot.replaceChildren(el('span', {}, '핫스팟·공용 Wi-Fi 접속 차단됨'), allow);
+    if (message) slot.append(el('span', { className: isError ? 'is-error' : '' }, message));
+  } else {
+    slot.replaceChildren(...(message ? [el('span', { className: 'is-ok' }, message)] : []));
+  }
+  slot.hidden = !slot.childElementCount;
+}
+
+async function allowFirewall(trigger) {
+  trigger.disabled = true;
+  trigger.textContent = '허용 중';
+  try {
+    await api.post('/setup/firewall/allow');
+    if (!view) return;
+    view.firewall = 'ok';
+    drawFirewall('방화벽 허용됨');
+  } catch (error) {
+    if (!view) return;
+    drawFirewall(error.message, true);
+  }
 }
 
 async function issueQr() {
@@ -146,6 +187,9 @@ function render() {
         el('img', { className: 'pair-qr', src: `data:image/png;base64,${view.qr.png_base64}`, alt: '휴대폰 연결 QR', width: 292, height: 292 }),
         el('div', { className: 'pair-timer' }, el('span', {}, '남은 시간'), el('strong', { dataset: { pairLeft: '' } }, mmss(view.expiresAt - Date.now())), el('span', { className: 'pair-track' }, bar)),
         el('p', { className: 'pair-addr' }, view.qr.addr.replace(/^https?:\/\//, '')));
+      view.firewallSlot = el('div', { className: 'pair-firewall', role: 'status', hidden: true });
+      body.append(view.firewallSlot);
+      drawFirewall();
       bar.style.transform = `scaleX(${Math.max(0, (view.expiresAt - Date.now()) / (view.qr.expires_in * 1000))})`;
     } else if (!view.note) {
       body.append(el('p', { className: 'pair-addr' }, 'QR 준비 중'));

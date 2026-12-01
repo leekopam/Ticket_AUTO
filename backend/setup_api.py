@@ -18,6 +18,7 @@ from backend.events import EventHub
 from backend.local_api import API_PREFIX, error_response
 from services.excel_service import ExcelService
 from services.internet_quality_service import InternetQualityMonitor
+from services import firewall_service
 from services.phone_link_service import PhoneLinkService, pairing_qr_png_base64
 from viewmodels.network_viewmodel import QUALITY_STATE_LABELS, build_device_history, build_network_view_state
 
@@ -34,6 +35,7 @@ ALIAS_INPUT_MAX = 200
 # '휴대폰 추가' 팝업의 QR 유효 시간(초). 짧게 두고 팝업이 만료 때 자동으로 새로 받는다.
 PAIRING_SESSION_TTL_SEC = 180
 PAIRING_CHANGED = "pairing.changed"
+FIREWALL_CACHE_SEC = 300  # 방화벽 확인은 PowerShell로 8~9초 걸려 결과를 잠시 기억한다
 
 
 class RenameBody(BaseModel):
@@ -47,6 +49,7 @@ def _device_row(row) -> dict:
 def create_setup_router(
     *,
     phone_link: PhoneLinkService,
+    firewall=firewall_service,
     excel_provider: Callable[[], ExcelService],
     ticket_names_provider: Callable[[], list[str]],
     quality_monitor: InternetQualityMonitor,
@@ -130,6 +133,25 @@ def create_setup_router(
             return error_response("PAIRING_QR_FAILED", f"연결 QR을 발급하지 못했어요. {exc}".strip(), 409)
         changed()
         return {"png_base64": pairing_qr_png_base64(payload), "addr": payload.get("addr", ""), "expires_in": PAIRING_SESSION_TTL_SEC}
+
+    firewall_cache: dict[str, float | bool | None] = {"at": 0.0, "blocked": None}
+
+    @router.get("/firewall")
+    def firewall_state(fresh: bool = False) -> dict:
+        # '휴대폰 추가' 팝업이 QR을 먼저 보인 뒤 부른다. 공용 망(핫스팟·공용 Wi-Fi)에서 휴대폰 접속이 막혔는지.
+        now = time.time()
+        if fresh or firewall_cache["blocked"] is None or now - float(firewall_cache["at"] or 0) > FIREWALL_CACHE_SEC:
+            firewall_cache.update(at=now, blocked=firewall.public_inbound_blocked())
+        return {"public_blocked": firewall_cache["blocked"] is True}
+
+    @router.post("/firewall/allow")
+    def allow_firewall():
+        # 사용자가 누를 때만: 관리자 확인(UAC) 뒤 차단 규칙을 지우고 모든 망 허용 규칙을 추가한다.
+        if not firewall.allow_public_inbound():
+            firewall_cache.update(at=0.0, blocked=None)
+            return error_response("FIREWALL_NOT_ALLOWED", "방화벽 허용이 취소되었거나 실패했어요.", 409)
+        firewall_cache.update(at=time.time(), blocked=False)
+        return {"public_blocked": False}
 
     @router.post("/pairing/session/close")
     def close_pairing_session():
