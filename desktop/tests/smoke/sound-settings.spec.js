@@ -93,13 +93,38 @@ test('음원 목록 켜기·확률·순서·위치 열기와 티켓 확인 진�
 
     await page.locator('#sound-settings').screenshot({ path: test.info().outputPath('sound-settings.png') });
 
-    // 티켓 확인 화면: 누적 횟수와 특수 효과음 진행
+    // 티켓 확인 화면의 현장 설정창 사운드 탭: 누적 횟수와 특수 효과음 진행, 같은 음원 목록
     await page.locator('[data-nav="scan"]').click();
-    await expect(page.locator('#special-sounds')).toBeVisible();
-    await expect(page.locator('#sound-count')).toHaveText('누적 7회');
-    await expect(page.locator('#special-progress p')).toHaveText('특수 · 10회마다 · 10회까지 3회 남음');
-    await expect(page.locator('#special-progress progress')).toHaveJSProperty('value', 0.7);
-    await page.locator('#special-sounds').screenshot({ path: test.info().outputPath('special-sounds.png') });
+    const doorTab = page.locator('#scan-door-tab');
+    if ((await doorTab.getAttribute('aria-expanded')) !== 'true') await doorTab.click();
+    await page.locator('#scan-pane-tab-sound').click();
+    await expect(page.locator('#snd-count')).toHaveText('누적 7회');
+    const prog = page.locator('.snd-prog');
+    await expect(prog.locator('.snd-prog-name')).toHaveText('특수');
+    await expect(prog.locator('.snd-prog-left')).toHaveText('3 남음');
+    await expect(prog.locator('.snd-prog-next')).toHaveText('다음 10회');
+    await expect(prog.locator('progress')).toHaveJSProperty('value', 0.7);
+    await expect(page.locator('.snd-row .snd-name')).toHaveText(['A', '특수', 'B']);
+    await page.locator('#scan-settings').screenshot({ path: test.info().outputPath('scan-sound-panel.png') });
+
+    // 설정창에서도 같은 규칙으로 저장한다: 켜기는 equal, 확률 입력은 edit(고친 줄 번호), 위치 열기는 그 음원
+    const before = sent.length;
+    await page.getByRole('switch', { name: 'B 사용' }).click();
+    await expect.poll(() => sent.length).toBe(before + 1);
+    expect(lastPut(sent).rebalance).toBe('equal');
+    expect(lastPut(sent).rules[2].enabled).toBe(true);
+    await page.locator('.snd-row').nth(0).locator('[data-action="edit"]').click();
+    await page.locator('[data-action="ed-weight"]').fill('40');
+    await page.locator('[data-action="ed-save"]').click();
+    await expect.poll(() => sent.length).toBe(before + 2);
+    expect(lastPut(sent)).toMatchObject({ rebalance: 'edit', edited_index: 0 });
+    expect(lastPut(sent).rules[0].weight).toBe(40);
+    await page.locator('.snd-row').nth(1).locator('[data-action="more"]').click();
+    await Promise.all([
+      page.waitForResponse((response) => response.url().includes('/sound/reveal')),
+      page.getByRole('menuitem', { name: '파일 위치 열기' }).click(),
+    ]);
+    expect(sent.at(-1)).toEqual({ path: '/local/v1/settings/sound/reveal', body: { sound_path: 'Resources/sound/특수.mp3' } });
     expect(errors).toEqual([]);
   } finally {
     await app.close();

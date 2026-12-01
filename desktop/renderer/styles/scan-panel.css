@@ -1,0 +1,190 @@
+/* 티켓 확인 화면 오른쪽 현장 설정창 — 본문 위 레이어로 미끄러져 겹치는 슬라이딩 도어(게임식 탭). 시안 prd-redesign-v2와 같은 규칙 */
+:root {
+  --door-panel: 360px; /* 사운드 목록(재생·이름·조건·스위치)이 한 줄에 들어가는 폭 */
+  /* 열기: 250ms 감속, 닫기: 200ms 가속(Fluent 250ms·Material 3 emphasized 곡선 참고) */
+  --door-open: 250ms cubic-bezier(0.05, 0.7, 0.1, 1);
+  --door-close: 200ms cubic-bezier(0.3, 0, 0.8, 0.15);
+}
+
+/* 본문은 폭을 그대로 유지한다. 탭이 본문 오른쪽 끝을 덮지 않게 탭 폭(32px)+간격(16px)만큼만 여백을 둔다. */
+.scan-frame { min-width:0; }
+.scan-frame > .work-content { padding-right:48px; }
+
+/* 문(탭 + 설정창): 본문 위 별도 레이어. 머리줄 아래부터 화면 아래까지 덮고, 닫히면 오른쪽 밖으로 미끄러져 나간다. */
+.scan-door { position:fixed; top:var(--door-top, 0px); right:0; bottom:0; z-index:40; width:var(--door-panel); transform:translateX(100%); transition:transform var(--door-close); will-change:transform; }
+.scan-frame[data-settings=open] .scan-door { transform:none; transition:transform var(--door-open); }
+/* 떠 있는 층으로 보이게: 왼쪽 위 둥근 모서리, 진한 그림자(열렸을 때만) */
+.scan-door-track { height:100%; overflow:hidden; border:1px solid var(--c-line-strong); border-right:0; border-radius:8px 0 0 0; background:var(--c-surface); }
+.scan-frame[data-settings=open] .scan-door-track { box-shadow:-8px 0 24px rgb(0 0 0 / .12); }
+.scan-settings { width:var(--door-panel); height:100%; display:flex; flex-direction:column; gap:20px; padding:20px; overflow:auto; }
+
+/* 게임식 작은 아이콘 탭(32×56): 톱니바퀴 + 화살표, 문 왼쪽 가장자리에 붙어 함께 움직인다 */
+.scan-door-tab { position:absolute; right:100%; top:var(--tab-top, 24px); z-index:2; width:32px; height:56px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; padding:0; border:1px solid var(--c-line-strong); border-right:0; border-radius:10px 0 0 10px; background:var(--c-surface); color:var(--c-text-2); box-shadow:-4px 2px 10px rgb(0 0 0 / .10); cursor:pointer; }
+.scan-door-chevron { display:grid; line-height:0; }
+.scan-door-chevron svg { width:12px; height:12px; transition:transform var(--door-open); }
+.scan-door-tab[aria-expanded=true] .scan-door-chevron svg { transform:rotate(180deg); }
+.scan-door-tab:hover { background:var(--c-brand-tint); color:var(--c-brand-text); }
+.scan-door-tab[aria-expanded=true] { background:var(--c-brand-tint); color:var(--c-brand-text); border-color:var(--c-brand-line, var(--c-brand)); }
+
+.scan-settings-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.scan-settings-head .h2:focus { outline:none; }
+.scan-settings-group { display:grid; gap:10px; padding-top:16px; border-top:1px solid var(--c-line); }
+.scan-settings-group h3 { margin:0; font-size:14px; font-weight:600; color:var(--c-text-2); }
+.scan-settings-group .btn { width:100%; justify-content:center; }
+.scan-settings-group label { display:grid; gap:6px; font-size:var(--fs-sub); }
+.scan-settings-group label:has(#focus-value) { grid-template-columns:1fr auto; align-items:center; }
+.scan-settings-group label:has(#focus-value) input { grid-column:1; }
+.scan-settings .header-camera { display:grid; gap:6px; font-size:var(--fs-sub); }
+.scan-settings .header-camera select { width:100%; }
+/* 그룹 제목 '카메라'와 겹치는 선택칸 라벨은 화면에서 숨기고 읽기 프로그램용으로만 남긴다 */
+.scan-settings .header-camera label { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+
+/* 첫 표시·동작 줄이기: 애니메이션 없이 즉시 바꾼다 */
+.scan-frame.no-motion .scan-door, .scan-frame.no-motion .scan-door-chevron svg { transition:none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .scan-door, .scan-frame[data-settings=open] .scan-door, .scan-door-chevron svg { transition:none !important; }
+}
+/* 패널 안 탭: 카메라 | 사운드 */
+.scan-pane-tabs { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.scan-pane-tabs button { min-height:40px; border:1px solid var(--c-line); border-radius:4px; background:var(--c-surface); color:var(--c-text-2); font-weight:600; cursor:pointer; }
+.scan-pane-tabs button[aria-selected=true] { background:var(--c-text-1); border-color:var(--c-text-1); color:var(--c-surface); }
+.scan-pane { display:flex; flex-direction:column; gap:20px; }
+.scan-pane[hidden] { display:none; }
+/* 제목·탭은 스크롤해도 위에 고정(패널 안쪽 여백 20px만큼 끌어올려 가장자리까지 덮음) */
+.scan-settings-top { position:sticky; top:-20px; z-index:3; display:grid; gap:12px; margin:-20px -20px 0; padding:20px 20px 12px; background:var(--c-surface); border-bottom:1px solid var(--c-line); }
+/* 카메라 탭 입력 부품: 사운드 탭과 같은 4px 모서리·테두리 */
+.scan-settings .header-camera select, .scan-settings-group .input, .scan-settings-group .btn { border-radius:4px; }
+.scan-settings-group .input { border:1px solid var(--c-line-strong); background:var(--c-surface); }
+.scan-settings-group .btn { min-height:40px; font-weight:600; }
+
+/* 사운드 탭 — 본문 규칙에 맞춘다.
+   글자: 본문 16px·보조 14px(12px 미만 없음), 굵기 400(값)·600(라벨·이름)·700(창 제목만).
+   모서리: 칩·버튼 4px(본문 배지와 같음), 묶음 8px, 스위치만 둥근 모양. 강조색: 브랜드 파랑 하나 + 곧 닿는 목표만 노랑. */
+.scan-pane { --snd-small: 14px; }
+.scan-pane .icon-btn { width:32px; height:32px; border-radius:4px; color:var(--c-text-2); }
+.scan-pane .icon-btn:hover { background:var(--c-bg); color:var(--c-text-1); }
+.scan-pane .icon-btn svg { width:16px; height:16px; }
+
+/* ① 제어 줄 */
+.snd-control { display:flex; align-items:center; gap:8px; }
+.snd-control .snd-switch { margin-right:auto; }
+#snd-count { font-size:var(--snd-small); color:var(--c-text-2); font-variant-numeric:tabular-nums; }
+.snd-status:empty { display:none; }
+.snd-status { margin:0; color:var(--c-danger); font-size:var(--snd-small); }
+
+/* 칩(조건·회차·배지): 본문 배지처럼 각진 4px */
+.snd-chip { display:inline-flex; align-items:center; gap:4px; min-height:24px; padding:0 8px; border:0; border-radius:4px; background:var(--c-bg); color:var(--c-text-2); font-size:var(--snd-small); font-weight:400; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.snd-chip.is-test { background:var(--c-warning-tint); color:var(--c-warning-tint-text); font-weight:600; }
+
+/* 묶음 제목 */
+.snd-block { display:grid; gap:12px; padding-top:16px; border-top:1px solid var(--c-line); }
+.snd-block[hidden] { display:none; }
+.snd-block h3 { margin:0; font-size:var(--snd-small); font-weight:600; color:var(--c-text-2); }
+.snd-block-head { display:flex; align-items:center; justify-content:space-between; }
+.snd-block-head .btn.small { height:auto; min-height:28px; padding:2px 10px; border-radius:4px; font-size:var(--snd-small); font-weight:600; }
+.snd-block-head .btn[hidden] { display:none; }
+
+/* 스위치: 켜짐은 브랜드 파랑(초록은 본문에서 '처리됨' 뜻으로만 쓴다), 꺼짐 바탕 대비 5:1 */
+.snd-switch { display:inline-flex; align-items:center; gap:8px; font-size:var(--fs-sub); font-weight:600; cursor:pointer; }
+.snd-switch input { appearance:none; width:36px; height:20px; margin:0; border-radius:999px; background:var(--c-text-3); position:relative; cursor:pointer; transition:background .15s; flex:none; }
+.snd-switch input::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; transition:transform .15s; }
+.snd-switch input:checked { background:var(--c-brand); }
+.snd-switch input:checked::after { transform:translateX(16px); }
+.snd-switch input:disabled { opacity:.5; }
+.snd-switch.is-compact input { width:32px; height:18px; }
+.snd-switch.is-compact input::after { width:14px; height:14px; }
+.snd-switch.is-compact input:checked::after { transform:translateX(14px); }
+
+/* 더보기 메뉴: 팝오버(최상위 층) — 위치는 스크립트가 버튼 기준으로 정한다 */
+.snd-menu[popover] { position:fixed; inset:auto; margin:0; min-width:140px; padding:4px; border:1px solid var(--c-line-strong); border-radius:8px; background:var(--c-surface); color:var(--c-text-1); box-shadow:0 8px 24px rgb(0 0 0 / .12); }
+.snd-menu:popover-open { display:grid; }
+.snd-menu.is-placing { visibility:hidden; }
+.snd-menu button { text-align:left; padding:8px 10px; border:0; border-radius:4px; background:none; color:var(--c-text-1); cursor:pointer; font-size:var(--fs-sub); }
+.snd-menu button:hover:not(:disabled), .snd-menu button:focus-visible { background:var(--c-bg); }
+.snd-menu button:disabled { opacity:.45; cursor:default; }
+.snd-menu button.is-danger { color:var(--c-danger); }
+.icon-btn.snd-more[aria-expanded=true] { background:var(--c-bg); color:var(--c-text-1); }
+
+/* ② 다음 특수 효과음: 카드 대신 구분선 목록 */
+.snd-progress { display:grid; }
+.snd-prog { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"name left" "bar bar" "next next"; gap:6px 8px; padding:10px 0; border-bottom:1px solid var(--c-line); }
+.snd-prog:first-child { padding-top:0; }
+.snd-prog:last-child { border-bottom:0; padding-bottom:0; }
+.snd-prog-name { grid-area:name; display:flex; gap:6px; align-items:center; font-weight:600; min-width:0; }
+.snd-prog-name > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.snd-prog-left { grid-area:left; font-weight:600; color:var(--c-brand-text); font-variant-numeric:tabular-nums; }
+.snd-prog.is-near .snd-prog-left { color:var(--c-warning-tint-text); }
+.snd-prog.is-done .snd-prog-left { color:var(--c-text-2); font-weight:400; }
+.snd-prog-next { grid-area:next; font-size:var(--snd-small); color:var(--c-text-2); font-variant-numeric:tabular-nums; }
+.snd-prog-next:empty { display:none; }
+.snd-prog progress { grid-area:bar; width:100%; height:6px; appearance:none; border:0; border-radius:3px; overflow:hidden; background:var(--c-line); }
+.snd-prog progress::-webkit-progress-bar { background:var(--c-line); border-radius:3px; }
+.snd-prog progress::-webkit-progress-value { background:var(--c-brand); border-radius:3px; transition:width .3s; }
+.snd-prog.is-near progress::-webkit-progress-value { background:var(--c-warning); }
+.snd-prog.is-hit { animation:snd-hit 1.6s ease-out; }
+@keyframes snd-hit { 0%,30% { background:var(--c-brand-tint); } 100% { background:transparent; } }
+.snd-type { flex:none; display:inline-grid; place-items:center; width:18px; color:var(--c-text-2); }
+.snd-type svg, .snd-seg-ctl svg { width:14px; height:14px; }
+
+/* ③ 기본 랜덤 확률: 브랜드 파랑의 명암만으로 구간을 나누고, 숫자는 막대 밖(음원 목록)에 둔다 */
+.snd-stack { display:flex; gap:2px; height:10px; }
+.snd-seg { min-width:3px; border-radius:2px; transition:flex-basis .25s; }
+.scan-settings .c0 { background:#0462D1; } .scan-settings .c1 { background:#7FB0EC; } .scan-settings .c2 { background:#0A3F86; } .scan-settings .c3 { background:#B7D2F4; } .scan-settings .c4 { background:#3F87DF; } .scan-settings .c5 { background:#5C6F86; }
+
+/* ④ 음원 목록: 한 테두리 안의 구분선 목록(카드 안 카드 대신) */
+.snd-list { display:grid; border:1px solid var(--c-line); border-radius:8px; overflow:hidden; background:var(--c-surface); }
+.snd-list:empty { display:none; }
+.snd-row { border-top:1px solid var(--c-line); }
+.snd-row:first-child { border-top:0; }
+.snd-row.is-off .snd-name, .snd-row.is-off .snd-chip.is-cond, .snd-row.is-off .snd-dot { opacity:.5; }
+.snd-row.is-editing { background:var(--c-bg); }
+.snd-row.is-playing { box-shadow:inset 3px 0 var(--c-brand); }
+.snd-row-line { display:flex; align-items:center; gap:4px; min-height:48px; padding:4px 4px 4px 12px; }
+.snd-dot { flex:none; width:8px; height:8px; border-radius:2px; margin-right:6px; }
+.snd-row-line > .snd-type { margin-right:2px; margin-left:-4px; }
+.snd-play { color:var(--c-text-1) !important; }
+.snd-play[aria-pressed=true] { background:var(--c-brand) !important; color:#fff !important; }
+.snd-name { flex:1; min-width:0; text-align:left; padding:4px 2px; border:0; background:none; color:var(--c-text-1); font-weight:600; font-size:var(--fs-sub); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
+.snd-name:hover { color:var(--c-brand-text); }
+.snd-chip.is-cond { cursor:pointer; }
+.snd-chip.is-cond:hover { background:var(--c-line); color:var(--c-text-1); }
+
+/* 펼침 편집 */
+.snd-editor { display:grid; gap:12px; padding:4px 12px 12px; }
+.snd-editor .input { min-height:40px; border:1px solid var(--c-line-strong); border-radius:4px; background:var(--c-surface); }
+.snd-counts .snd-unit .input { width:80px; }
+/* 조건 선택: 본문 필터 버튼과 같은 모양(누르면 진하게 채움) */
+.snd-seg-ctl { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+.snd-seg-ctl button { display:inline-flex; align-items:center; justify-content:center; gap:4px; min-height:36px; border:1px solid var(--c-line); border-radius:4px; background:var(--c-surface); color:var(--c-text-2); font-size:var(--snd-small); font-weight:600; cursor:pointer; white-space:nowrap; }
+.snd-seg-ctl button[aria-checked=true] { background:var(--c-text-1); border-color:var(--c-text-1); color:var(--c-surface); }
+.snd-unit { display:flex; align-items:center; gap:8px; font-size:var(--fs-sub); }
+.snd-unit .input { width:110px; flex:none; }
+.snd-counts { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.snd-chip.is-count { background:var(--c-brand-tint); color:var(--c-brand-text); cursor:pointer; }
+.snd-chip.is-count svg { width:12px; height:12px; }
+.snd-error { margin:0; color:var(--c-danger); font-size:var(--snd-small); }
+.snd-editor-foot { display:flex; justify-content:flex-end; gap:8px; }
+.snd-editor-foot .btn.small { height:auto; min-height:36px; padding:6px 16px; border-radius:4px; }
+
+/* ⑤ 추가 칸(끌어다 놓기·클릭) */
+.snd-drop { position:relative; display:grid; justify-items:center; gap:2px; padding:14px 12px; border:1px dashed var(--c-line-strong); border-radius:8px; color:var(--c-text-2); cursor:pointer; text-align:center; }
+.snd-drop strong { display:inline-flex; align-items:center; gap:4px; color:var(--c-brand-text); font-weight:600; }
+.snd-drop:hover, .snd-drop.is-over { border-color:var(--c-brand); background:var(--c-brand-tint); }
+.snd-drop:focus-within { outline:3px solid var(--c-focus); outline-offset:2px; }
+.snd-drop.is-busy, .snd-drop.is-full { opacity:.5; pointer-events:none; }
+.snd-file { position:absolute; inset:0; width:1px; height:1px; opacity:0; }
+.snd-drop-meta, .snd-drop-error { font-size:var(--snd-small); }
+.snd-drop-error { color:var(--c-danger); }
+.snd-drop-error:empty { display:none; }
+.snd-block > select.input { min-height:40px; border:1px solid var(--c-line-strong); border-radius:4px; background:var(--c-surface); font-size:var(--fs-sub); }
+
+/* ⑥ 테스트 */
+.snd-test { padding-top:16px; border-top:1px solid var(--c-line); }
+.snd-test > summary { cursor:pointer; font-size:var(--snd-small); font-weight:600; color:var(--c-text-2); }
+.snd-test[open] { display:grid; gap:12px; }
+
+/* 앱: 탭 안 내용 묶음 간격(사운드·카메라 공통) */
+.snd-panel, .scan-camera-pane { display:flex; flex-direction:column; gap:20px; }
+/* 앱: 탭 첫 묶음은 위 고정 영역의 구분선과 겹치지 않게 윗선을 뺀다. 제어 줄은 누적 횟수를 왼쪽, 버튼을 오른쪽 끝에 둔다(전체 켜기 스위치 없음) */
+.scan-camera-pane > .scan-settings-group:first-child { border-top:0; padding-top:0; }
+.snd-control #snd-count { margin-right:auto; }

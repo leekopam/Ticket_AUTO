@@ -30,8 +30,28 @@ test('티켓 확인 화면이 명단 현황과 중지 상태의 조작을 보여
     await expect(page.locator('.metric span')).toHaveText(['처리', '미처리']);
     await expect(page.locator('#recent-title')).toHaveText('최근 처리');
     await expect(page.locator('#recent-empty')).toBeVisible();
-    // 카메라 고급 설정(드라이버 창)은 현장 도구에 있다(누르면 운영 중지 상태 안내만 나온다)
+    // 카메라 고급 설정(드라이버 창)은 현장 설정창 카메라 탭에 있다(누르면 운영 중지 상태 안내만 나온다)
     await expect(page.locator('#camera-settings')).toBeAttached();
+    // 위치폼 열기·재로그인은 명단 줄(운영 버튼 옆)에 있다
+    await expect(page.locator('.operation-controls #witchform-open')).toBeVisible();
+    await expect(page.locator('.operation-controls #witchform-relogin')).toBeVisible();
+
+    // 현장 설정창: 탭으로 열고 닫으며, 열려도 본문 폭은 그대로다(본문 위 별도 층). 사운드 설정은 바꾸지 않는다.
+    const doorTab = page.locator('#scan-door-tab');
+    if ((await doorTab.getAttribute('aria-expanded')) === 'true') { await doorTab.click(); await expect(doorTab).toHaveAttribute('aria-expanded', 'false'); }
+    const mainWidth = () => page.locator('.work-main').evaluate((node) => Math.round(node.getBoundingClientRect().width));
+    const closedWidth = await mainWidth();
+    await doorTab.click();
+    await expect(doorTab).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#scan-settings')).toBeInViewport();
+    expect(await mainWidth()).toBe(closedWidth);
+    await page.locator('#scan-pane-tab-sound').click();
+    await expect(page.locator('#snd-count')).toHaveText(/^누적 [\d,]+회$/, { timeout: 10000 });
+    await page.locator('#scan-pane-tab-camera').click();
+    await expect(page.locator('#camera')).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('scan-settings-open.png') });
+    await page.keyboard.press('Escape');
+    await expect(doorTab).toHaveAttribute('aria-expanded', 'false');
     await page.screenshot({ path: test.info().outputPath('scan-screen.png') });
     expect(errors).toEqual([]);
   } finally {

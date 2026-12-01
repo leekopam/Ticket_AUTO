@@ -2,6 +2,8 @@
 // QR 인식부터 위치폼 수령·기록·출력까지는 백엔드 런타임이 자동으로 처리한다(수동 확정 버튼 없음).
 import { announce, button, el } from '../lib/dom.js';
 import { createHeader, runtimeLabel } from '../lib/header.js';
+import { createScanDoor } from './scan-door.js';
+import { createSoundPanel } from './scan-sound-panel.js';
 
 const ACTIVE_STATES = new Set(['STARTING', 'RUNNING', 'RECOVERING', 'STOPPING']);
 const PROBLEM_STATES = new Set(['RECOVERING', 'ERROR']);
@@ -17,10 +19,10 @@ export function mount(root, { api, store }) {
   const view = { state: null, lastResult: null, running: false };
   const fileNote = el('p', { id: 'file-note', role: 'status' });
 
-  // ── 머리줄 카메라 선택 ──
+  // ── 카메라 선택(현장 설정창 '카메라' 탭) ──
   const cameraSelect = el('select', { className: 'input', id: 'camera', 'aria-describedby': 'camera-preview-note', disabled: true },
     el('option', {}, '불러오는 중'));
-  const header = createHeader({ title: '티켓 확인', store, tools: [el('div', { className: 'header-camera' }, el('label', { for: 'camera' }, '카메라'), cameraSelect)] });
+  const header = createHeader({ title: '티켓 확인', store });
 
   // ── 명단·운영 바 ──
   // 첫 조회(카메라 목록 확인 포함, 앱 시작 직후 약 3초) 전에는 '명단 없음·0건'으로 오인하지 않게 불러오는 중으로 둔다.
@@ -34,7 +36,11 @@ export function mount(root, { api, store }) {
       el('div', { className: 'roster-heading' }, el('strong', {}, '행사 명단'), el('span', { className: 'info' }, '위치폼 · .xlsx')),
       el('div', { className: 'excel-picker' }, el('div', { className: 'roster-file' }, rosterSummary), chooseButton, rosterInput),
       fileNote),
-    el('div', { className: 'operation-controls' }, stopButton, startButton));
+    // 위치폼 열기·재로그인은 자주 쓰는 운영 동작이라 명단 줄(스캔 시작·중지 옆)에 둔다
+    el('div', { className: 'operation-controls' },
+      button('위치폼 열기', () => witchform('/scan/witchform/open'), { id: 'witchform-open' }),
+      button('위치폼 재로그인', () => witchform('/scan/witchform/relogin'), { id: 'witchform-relogin' }),
+      stopButton, startButton));
 
   // ── 카메라 ──
   const cameraStatus = el('span', { className: 'camera-status', id: 'camera-status' }, '대기');
@@ -58,35 +64,32 @@ export function mount(root, { api, store }) {
   const received = el('strong', { dataset: { count: 'received' }, 'aria-label': '불러오는 중' }, '—');
   const pending = el('strong', { dataset: { count: 'pending' }, 'aria-label': '불러오는 중' }, '—');
 
-  // ── 현장 도구(카메라·위치폼) ──
+  // ── 현장 설정창 '카메라' 탭: 카메라 선택·목록 새로고침, 초점, 카메라 고급 설정 ──
   const focusMode = el('select', { className: 'input', id: 'focus-mode' }, el('option', { value: 'auto' }, '자동'), el('option', { value: 'manual' }, '수동'));
   const focusValue = el('input', { id: 'focus-value', type: 'range', min: 0, max: 255, value: 128, disabled: true });
   const focusOutput = el('output', { id: 'focus-output' }, '128');
   const fieldStatus = el('p', { id: 'focus-note', role: 'status' });
-  const fieldTools = el('details', { className: 'field-tools' }, el('summary', {}, '카메라·위치폼'),
-    el('div', {},
-      button('카메라 목록 새로고침', () => refreshCameras(), { id: 'refresh-cameras' }),
+  const settingsGroup = (title, ...children) => el('section', { className: 'scan-settings-group' }, el('h3', {}, title), ...children);
+  const cameraPane = el('div', { className: 'scan-camera-pane' },
+    settingsGroup('카메라',
+      // 그룹 제목이 '카메라'라 선택칸 라벨은 화면에서 숨기고 읽기 프로그램용으로만 남긴다(CSS)
+      el('div', { className: 'header-camera' }, el('label', { for: 'camera' }, '카메라'), cameraSelect),
+      button('카메라 목록 새로고침', () => refreshCameras(), { id: 'refresh-cameras' })),
+    settingsGroup('초점',
       el('label', {}, '초점 모드', focusMode),
-      el('label', {}, '수동 초점 ', focusValue, focusOutput),
+      el('label', {}, '수동 초점', focusValue, focusOutput),
       fieldStatus,
-      button('카메라 고급 설정', () => witchform('/scan/camera/settings'), { id: 'camera-settings' }),
-      button('위치폼 열기', () => witchform('/scan/witchform/open')),
-      button('위치폼 재로그인', () => witchform('/scan/witchform/relogin'))));
+      button('카메라 고급 설정', () => witchform('/scan/camera/settings'), { id: 'camera-settings' })));
 
-  // ── 스캔 사운드: 누적 횟수와 특수 효과음 진행(기존 앱 운영 화면의 진행 카드) ──
-  const soundCount = el('p', { className: 'info', id: 'sound-count' });
-  const specialProgress = el('div', { id: 'special-progress' });
-  const soundPanel = el('details', { className: 'field-tools', id: 'special-sounds', open: true, hidden: true },
-    el('summary', {}, '스캔 사운드'), soundCount, specialProgress);
+  // ── 현장 설정창 '사운드' 탭: 설정 화면과 같은 스캔 사운드 기능 ──
+  const soundPanel = createSoundPanel({ api });
 
   const aside = el('aside', { className: 'work-aside' },
     el('section', { className: 'camera-panel' }, el('div', { className: 'section-head' }, el('span', { className: 'section-title' }, 'QR 스캔'), cameraStatus), cameraFeed),
     el('div', { className: 'metrics', 'aria-label': '현재 행사 주문 현황' },
       el('div', { className: 'metric' }, received, el('span', {}, '처리')),
       el('div', { className: 'metric' }, pending, el('span', {}, '미처리'))),
-    recentSection(),
-    soundPanel,
-    fieldTools);
+    recentSection());
 
   // ── 최근 처리 ──
   function recentSection() {
@@ -112,8 +115,14 @@ export function mount(root, { api, store }) {
     el('div', { className: 'scan-identity' }, resultName, resultId, resultContact, seatLine, ticketLine, receivedAt, statusNote),
     purchase);
 
-  root.append(header.element, operationBar, el('div', { className: 'work-content' }, aside,
-    el('main', { className: 'work-main' }, el('div', { className: 'list-workspace' }, result))));
+  const workContent = el('div', { className: 'work-content' }, aside,
+    el('main', { className: 'work-main' }, el('div', { className: 'list-workspace' }, result)));
+  const door = createScanDoor({ content: workContent, header: header.element, panes: [
+    { key: 'sound', label: '사운드', element: soundPanel.element },
+    { key: 'camera', label: '카메라', element: cameraPane },
+  ] });
+  root.append(header.element, operationBar, door.element);
+  door.start();
 
   // ── 그리기 ──
   function drawRuntime(state) {
@@ -251,24 +260,6 @@ export function mount(root, { api, store }) {
     }
   }
 
-  function drawSound(sound) {
-    soundPanel.hidden = !sound.rules.length;
-    soundCount.textContent = `누적 ${sound.count}회`;
-    specialProgress.replaceChildren(...sound.progress.map((item) => {
-      const text = `${item.sound_name} · ${item.trigger_label} · ${item.next_target_count}회까지 ${item.remaining_count}회 남음`;
-      return el('div', {}, el('p', {}, text), el('progress', { max: 1, value: item.progress_value, 'aria-label': text }));
-    }));
-  }
-
-  async function loadSound() {
-    try {
-      drawSound((await api.get('/settings')).sound);
-    } catch {
-      // 보조 정보라 읽기 실패가 수령 흐름을 막지 않게 패널만 숨긴다(다음 스캔·설정 변경 때 다시 읽음).
-      soundPanel.hidden = true;
-    }
-  }
-
   // 명단 감시로 자주 다시 읽는다. 가장 최근 요청의 응답만 그린다(늦게 온 옛 집계가 덮지 않게).
   let loadSeq = 0;
   async function load() {
@@ -373,17 +364,17 @@ export function mount(root, { api, store }) {
       view.recent = [state.scanOutcome, ...(view.recent || [])].slice(0, RECENT_LIMIT);
       drawRecent(view.recent);
       drawOutcome(state.scanOutcome);
-      loadSound();
+      soundPanel.load();
     }
-    if (area === 'settingsChanged') loadSound();
+    if (area === 'settingsChanged') soundPanel.load();
     // 재연결이 끝나 빈 메시지가 오면 운영 상태 문구로 돌아간다('재연결 중'이 남지 않게).
     if (area === 'cameraStatus') cameraStatus.textContent = state.cameraStatus.message || cameraText(state);
     if (area === 'ordersChanged') load();
   });
   drawRuntime(store.get());
-  cleanup = [off, header.destroy, () => { closed = true; socket?.close(); clearTimeout(view.retryTimer); }];
+  cleanup = [off, header.destroy, door.destroy, () => { closed = true; socket?.close(); clearTimeout(view.retryTimer); }];
   load();
-  loadSound();
+  soundPanel.load();
 }
 
 export function unmount() {
