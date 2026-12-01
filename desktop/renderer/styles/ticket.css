@@ -67,3 +67,25 @@ body.platform-desktop[data-template],body.platform-mobile[data-template]{--fs-bo
 .platform-desktop[data-view=scan]:is([data-template=apple],[data-template=craft]) .work-aside{gap:8px 24px}
 .platform-desktop[data-view=scan]:is([data-template=apple],[data-template=craft]) .metrics{padding-bottom:8px}
 .platform-desktop[data-view=scan]:is([data-template=apple],[data-template=craft]) .work-aside .order-row{padding:8px 16px}
+
+/* 입장권 분류 팝업(주문 검색) */
+.ticket-classify-dialog { margin:auto; width:min(480px, calc(100vw - 32px)); max-height:min(640px, calc(100vh - 32px)); }
+.ticket-classify-list { display:grid; gap:2px; overflow:auto; max-height:min(420px, 60vh); }
+.ticket-classify-item { display:flex; align-items:center; gap:10px; min-height:40px; padding:4px 8px; border-radius:4px; cursor:pointer; }
+.ticket-classify-item:hover { background:var(--c-bg); }
+.ticket-classify-item input { flex:none; width:18px; height:18px; margin:0; accent-color:var(--c-brand); }
+.ticket-classify-actions { display:flex; justify-content:flex-end; gap:8px; }
+
+/* 굿즈 구매 강조: 굿즈 전용 색 하나 + 쇼핑백 아이콘 + 수량 글자(색만으로 구분하지 않음) */
+:root { --c-goods:#6B3FD4; --c-goods-tint:#F2EDFD; }
+.goods-chip { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:4px; background:var(--c-goods-tint); color:var(--c-goods); font-size:14px; font-weight:600; line-height:20px; white-space:nowrap; vertical-align:middle; }
+.goods-chip-icon { display:inline-flex; }
+.goods-chip svg { flex:none; width:14px; height:14px; }
+.goods-flag { margin:6px 0 0; }
+.goods-flag[hidden] { display:none; }
+.goods-flag .goods-chip { padding:4px 10px; font-size:16px; }
+.goods-flag .goods-chip svg { width:16px; height:16px; }
+.row-identity { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; min-width:0; }
+.recent-name .goods-chip { margin-left:8px; }
+.goods-heading { margin:0 0 8px; color:var(--c-goods); font-size:16px; font-weight:600; }
+.platform-desktop[data-view=scan] .scan-result.has-goods .purchase-items { border-left:3px solid var(--c-goods); }

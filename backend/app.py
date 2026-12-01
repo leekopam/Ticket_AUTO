@@ -151,8 +151,14 @@ def main() -> int:
         if frames.has_viewers:  # 보는 화면이 없으면 디코딩하지 않는다
             frames.publish(encode_frame(base64.b64decode(b64_jpeg)))
 
+    def scanned_goods_quantity(result: dict) -> int:
+        """판정한 주문이 직전에 화면에 알린 주문과 같으면 그 굿즈 수량(최근 처리 표시용), 아니면 0."""
+        shown = last_result["value"] or {}
+        same_order = str(result.get("order_id") or "").upper() == str(shown.get("order_number") or "").upper() != ""
+        return int(shown.get("goods_quantity") or 0) if same_order else 0
+
     def on_result(result: dict) -> None:
-        outcome = {**result, "at": datetime.now().strftime("%H:%M:%S")}
+        outcome = {**result, "at": datetime.now().strftime("%H:%M:%S"), "goods_quantity": scanned_goods_quantity(result)}
         recent_outcomes.appendleft(outcome)
         hub.publish("scan.outcome", outcome)
         # 판정은 엑셀 기록이 끝난 뒤에 온다. 수령 집계·주문 목록을 이때 다시 읽게 한다.

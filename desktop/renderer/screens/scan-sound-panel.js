@@ -67,7 +67,7 @@ function validate(draft) {
 }
 
 export function createSoundPanel({ api }) {
-  const view = { sound: null, debug: null, editAt: -1, draft: null, error: '', playing: '', busy: false, flash: new Set(), prevProgress: new Map(), listKey: '' };
+  const view = { sound: null, debug: null, editAt: -1, draft: null, error: '', playing: '', busy: false, flash: new Set(), prevProgress: new Map(), listKey: '', pendingFocus: null };
   const status = el('p', { className: 'snd-status', role: 'status' });
 
   // ── ① 제어 줄: 누적 횟수 · 재생 중지 · 더보기(초기화) ──
@@ -105,13 +105,32 @@ export function createSoundPanel({ api }) {
   const listSection = el('section', { className: 'snd-block', 'aria-labelledby': 'snd-list-title' },
     el('h3', { id: 'snd-list-title' }, '음원'), list, drop, bundledSelect);
 
-  // ── ⑥ 테스트(접힘): 사운드 관련 두 가지. 하나라도 켜지면 접혀 있어도 배지로 보인다 ──
+  // ── ⑥ 테스트(접힘): 사운드 두 가지 + 오프라인 스캔 + 테스트 QR(설정 화면에서 옮김). 하나라도 켜지면 접혀 있어도 배지로 보인다 ──
   const testBadge = el('span', { className: 'snd-chip is-test', hidden: true }, '테스트 중');
   const dbgCount = switchInput('QR 인식만으로 카운트', false, (on) => saveDebug({ count_scan_success_as_processed: on }));
   const dbgDup = switchInput('중복 QR에도 재생', false, (on) => saveDebug({ play_sound_for_duplicate_received_qr: on }));
+  const dbgOffline = switchInput('오프라인 스캔 · 기록 안 함', false, (on) => saveDebug({ offline_scan_mode: on }));
+  // 테스트 QR: 명단 주문번호로 위치폼 QR과 같은 형식을 만든다(화면에 띄워 카메라로 비춰 본다)
+  const qrInput = el('input', { className: 'input', maxLength: 16, required: true, placeholder: '주문번호', 'aria-label': '테스트 주문번호', autocomplete: 'off' });
+  const qrOut = el('div', { className: 'snd-test-qr', role: 'status', 'aria-live': 'polite' });
+  const qrForm = el('form', { className: 'snd-test-form' }, qrInput, el('button', { type: 'submit', className: 'btn secondary small' }, 'QR 생성'));
+  qrForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = qrInput.value.trim().toUpperCase();
+    if (!id) { qrOut.replaceChildren(el('p', { className: 'snd-error' }, '주문번호를 입력하세요')); return; }
+    try {
+      const { png_base64: png } = await api.post('/settings/test-qr', { order_number: id });
+      qrOut.replaceChildren(el('img', { src: `data:image/png;base64,${png}`, alt: `테스트 QR ${id}`, width: 160, height: 160 }), el('small', {}, id));
+    } catch (error) {
+      qrOut.replaceChildren(el('p', { className: 'snd-error' }, error.message));
+    }
+  });
+  qrInput.addEventListener('input', () => qrOut.replaceChildren());
   const testSection = el('details', { className: 'snd-test' }, el('summary', {}, '테스트 ', testBadge),
     el('label', { className: 'snd-switch' }, dbgCount, el('span', {}, 'QR 인식만으로 카운트')),
-    el('label', { className: 'snd-switch' }, dbgDup, el('span', {}, '중복 QR에도 재생')));
+    el('label', { className: 'snd-switch' }, dbgDup, el('span', {}, '중복 QR에도 재생')),
+    el('label', { className: 'snd-switch' }, dbgOffline, el('span', {}, '오프라인 스캔 · 기록 안 함')),
+    qrForm, qrOut);
 
   const element = el('div', { className: 'snd-panel' }, control, moreMenuEl, status, progressSection, randomSection, listSection, menuHost, testSection);
 
@@ -233,11 +252,15 @@ export function createSoundPanel({ api }) {
     if (!force && key === view.listKey) return;
     view.listKey = key;
     const focused = document.activeElement;
-    const focusKey = list.contains(focused) ? [focused.closest('[data-rule]')?.dataset.rule, focused.dataset.action, focused.selectionStart, focused.selectionEnd] : null;
+    // 저장 중에는 조작이 잠겨(disabled) 초점이 빠진다. 잠금이 풀린 다음 그리기에서 같은 조작으로 되돌린다.
+    const focusKey = list.contains(focused) ? [focused.closest('[data-rule]')?.dataset.rule, focused.dataset.action, focused.selectionStart, focused.selectionEnd]
+      : focused === document.body ? view.pendingFocus : null;
+    view.pendingFocus = null;
     menuHost.replaceChildren();
     list.replaceChildren(...sound.rules.map((r, i) => row(sound, r, i)));
     if (focusKey?.[0] !== undefined) {
       const target = list.querySelector(`[data-rule="${focusKey[0]}"] [data-action="${focusKey[1]}"]`);
+      if (target?.disabled) view.pendingFocus = focusKey;
       target?.focus();
       if (target?.setSelectionRange && typeof focusKey[2] === 'number') try { target.setSelectionRange(focusKey[2], focusKey[3]); } catch { /* 숫자 입력칸은 선택 범위 미지원 */ }
     }
@@ -363,6 +386,7 @@ export function createSoundPanel({ api }) {
     const d = view.debug || {};
     dbgCount.checked = !!d.count_scan_success_as_processed;
     dbgDup.checked = !!d.play_sound_for_duplicate_received_qr;
+    dbgOffline.checked = !!d.offline_scan_mode;
     testBadge.hidden = !(d.count_scan_success_as_processed || d.play_sound_for_duplicate_received_qr || d.offline_scan_mode);
   }
 

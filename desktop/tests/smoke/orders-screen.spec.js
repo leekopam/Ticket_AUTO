@@ -19,6 +19,8 @@ test('주문 검색 화면이 실제 명단을 보여 주고 검색·필터·상
       return;
     }
     await expect(page.locator('#order-list .order-row')).toHaveCount(totalCount);
+    // 목록 줄에는 주문번호를 보이지 않는다(상세에서만)
+    await expect(page.locator('#order-list .row-meta')).toHaveCount(0);
 
     await page.locator('[data-filter="pending"]').click();
     await expect(page.locator('[data-filter="pending"]')).toHaveAttribute('aria-pressed', 'true');
@@ -50,7 +52,7 @@ test('주문 검색 화면이 실제 명단을 보여 주고 검색·필터·상
       else await expect(page.locator('#goods-expand')).toBeHidden();
     }
     // 누가 처리했는지: 처리된 행마다 처리 기기(PC 또는 휴대폰 이름), 상세 맨 위에 '처리 기기 · 시각'
-    await expect(page.locator('[data-filter]')).toHaveText(['전체', '미처리', '처리']);
+    await expect(page.locator('[data-filter]')).toHaveText(['전체', '미처리', '처리', '굿즈 구매']);
     await page.locator('input[type=search]').fill(''); // 앞 단계의 없는 검색어를 지워야 처리된 행이 보인다
     await expect(page.locator('#search-empty')).toBeHidden(); // 검색 반영(0.2초 지연)을 기다린 뒤 필터를 누른다
     await page.locator('[data-filter="received"]').click();
@@ -62,6 +64,32 @@ test('주문 검색 화면이 실제 명단을 보여 주고 검색·필터·상
       await expect(receivedRows.first().locator('.row-device')).not.toHaveText('');
       await receivedRows.first().click();
       await expect(page.locator('#order-processed')).toHaveText(/^처리 .+/);
+    }
+    // 굿즈 구매 필터: 입장권만 산 주문은 빠지고, 줄마다 '굿즈 N' 칩(수량 합)이 붙는다
+    await page.locator('[data-filter="goods"]').click();
+    await expect(page.locator('[data-filter="goods"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#order-list')).not.toHaveAttribute('aria-busy', 'true');
+    const goodsRows = page.locator('#order-list .order-row');
+    const goodsCount = await goodsRows.count();
+    await expect(page.locator('#order-list .order-row .goods-chip')).toHaveCount(goodsCount);
+    if (goodsCount) {
+      await goodsRows.first().click();
+      await expect(page.locator('#result .goods-flag')).toHaveText(/^굿즈 \d+$/);
+    }
+    // 입장권 분류: 팝업은 화면 가운데, 취소하면 아무것도 바뀌지 않는다(실제 설정은 저장하지 않는다)
+    const classify = page.locator('#ticket-classify');
+    if (await classify.isEnabled()) {
+      const label = await classify.textContent();
+      await classify.click();
+      const dialog = page.locator('.ticket-classify-dialog');
+      await expect(dialog).toBeVisible();
+      const offset = await dialog.evaluate((node) => { const r = node.getBoundingClientRect(); return Math.round(Math.abs((r.left + r.right) / 2 - innerWidth / 2) + Math.abs((r.top + r.bottom) / 2 - innerHeight / 2)); });
+      expect(offset).toBeLessThanOrEqual(2);
+      await page.locator('.ticket-classify-item input').first().click();
+      await dialog.getByRole('button', { name: '취소' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(classify).toHaveText(label);
+      await expect(classify).toBeFocused();
     }
     await page.locator('[data-filter="all"]').click();
     // 배치: 상품별 수량이 맨 위 전체 폭, 그 아래 왼쪽 목록·오른쪽 상세(넓은 창)

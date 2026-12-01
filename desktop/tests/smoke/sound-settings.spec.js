@@ -1,6 +1,6 @@
 'use strict';
-// 스캔 사운드 조작 스모크: 설정 API 응답을 가로채 실제 설정 파일을 바꾸지 않고
-// 목록 켜기·끄기, 확률 입력, 순서 이동, 파일 위치 열기가 보내는 요청과 티켓 확인 화면의 진행 표시를 확인한다.
+// 현장 설정창 사운드 탭 스모크: 설정 API 응답을 가로채 실제 설정 파일을 바꾸지 않고
+// 진행 표시, 목록 켜기·확률 입력·파일 위치 열기가 보내는 요청, 테스트 칸(오프라인 스캔·테스트 QR)을 확인한다.
 const { test, expect } = require('@playwright/test');
 const { launchApp } = require('./launch');
 
@@ -23,6 +23,7 @@ async function mockSettings(page) {
   await page.route((url) => url.pathname.startsWith('/local/v1/settings'), async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (path.endsWith('/test-qr')) { await route.continue(); return; }
     const body = request.postData() ? JSON.parse(request.postData()) : null;
     if (request.method() !== 'GET') sent.push({ path, body });
     if (sent.failNext && request.method() === 'PUT') {
@@ -33,7 +34,8 @@ async function mockSettings(page) {
     if (path.endsWith('/sound/rules')) rules = body.rules;
     const json = path === '/local/v1/settings'
       ? { sound: soundState(rules), debug: { count_scan_success_as_processed: false, play_sound_for_duplicate_received_qr: false, offline_scan_mode: false } }
-      : path.endsWith('/sound/reveal') || path.endsWith('/sound/stop') ? { ok: true } : soundState(rules);
+      : path.endsWith('/settings/debug') ? body
+        : path.endsWith('/sound/reveal') || path.endsWith('/sound/stop') ? { ok: true } : soundState(rules);
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(json) });
   });
   return sent;
@@ -41,7 +43,7 @@ async function mockSettings(page) {
 
 const lastPut = (sent) => sent.filter((item) => item.path.endsWith('/sound/rules')).at(-1).body;
 
-test('음원 목록 켜기·확률·순서·위치 열기와 티켓 확인 진행 표시', async () => {
+test('현장 설정창 사운드 탭: 진행 표시·켜기·확률·위치 열기·테스트 도구', async () => {
   const app = await launchApp();
   const page = await app.firstWindow();
   const errors = [];
@@ -49,52 +51,16 @@ test('음원 목록 켜기·확률·순서·위치 열기와 티켓 확인 진�
   try {
     await expect(page.locator('#backend-overlay')).toBeHidden({ timeout: 30000 });
     const sent = await mockSettings(page);
-    await page.locator('[data-nav="settings"]').click();
-    const cards = page.locator('#rule-cards [data-rule]');
-    await expect(cards).toHaveCount(3);
-
-    // 목록에서 바로 끄기: 기본 랜덤끼리 똑같이 나누는 equal
-    await page.getByRole('checkbox', { name: 'B 사용' }).uncheck();
-    await expect.poll(() => sent.length).toBe(1);
-    expect(lastPut(sent).rebalance).toBe('equal');
-    expect(lastPut(sent).rules[1].enabled).toBe(false);
-    await expect(page.getByRole('checkbox', { name: 'B 사용' })).toBeFocused();
-
-    // 확률 입력: 고친 값을 지키는 edit
-    await cards.nth(0).getByRole('button').click();
-    await page.locator('#sound-weight').fill('70');
-    await page.getByRole('button', { name: '규칙 저장' }).click();
-    await expect.poll(() => sent.length).toBe(2);
-    expect(lastPut(sent)).toMatchObject({ rebalance: 'edit', edited_index: 0 });
-    expect(lastPut(sent).rules[0].weight).toBe(70);
-
-    // 순서 이동: 선택이 함께 움직인다
-    await cards.nth(2).getByRole('button').click();
-    await expect(page.locator('#sound-later')).toBeDisabled();
-    await page.locator('#sound-earlier').click();
-    await expect.poll(() => sent.length).toBe(3);
-    expect(lastPut(sent).rules.map((r) => r.name)).toEqual(['A', '특수', 'B']);
-    await expect(cards.nth(1).getByRole('button')).toHaveAttribute('aria-pressed', 'true');
-
-    // 응답까지 기다린다: 늦게 온 성공 응답이 다음 단계의 실패 문구를 지우던 간헐 실패 방지
-    await Promise.all([
-      page.waitForResponse((response) => response.url().includes('/sound/reveal')),
-      page.locator('#sound-reveal').click(),
-    ]);
-    expect(sent.length).toBe(4);
-    expect(sent.at(-1)).toEqual({ path: '/local/v1/settings/sound/reveal', body: { sound_path: 'Resources/sound/특수.mp3' } });
-    // 저장 실패: 체크는 원래대로, 선택은 옮기지 않는다(다음 저장이 다른 규칙을 덮어쓰지 않게)
-    sent.failNext = true;
-    await page.getByRole('checkbox', { name: 'A 사용' }).uncheck();
-    await expect(page.locator('#sound-status')).toContainText('저장하지 못했어요');
-    await expect(page.getByRole('checkbox', { name: 'A 사용' })).toBeChecked();
-    await expect(cards.nth(1).getByRole('button')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('#sound-name')).toHaveValue('특수');
-
-    await page.locator('#sound-settings').screenshot({ path: test.info().outputPath('sound-settings.png') });
 
     // 티켓 확인 화면의 현장 설정창 사운드 탭: 누적 횟수와 특수 효과음 진행, 같은 음원 목록
-    await page.locator('[data-nav="scan"]').click();
+    // 설정 화면은 없앴다: 메뉴에 없고, 옛 주소는 티켓 확인으로 간다
+    await expect(page.locator('[data-nav="settings"]')).toHaveCount(0);
+    // 다른 화면을 거쳐 옛 주소로 들어오면 티켓 확인을 새로 그린다(모의 설정으로 사운드 탭을 다시 읽는다)
+    await page.locator('[data-nav="orders"]').click();
+    await expect(page.locator('h1')).toHaveText('주문 검색');
+    await page.evaluate(() => { location.hash = '#settings'; });
+    await expect(page.locator('h1')).toHaveText('티켓 확인');
+    await expect(page.locator('[data-nav="scan"]')).toHaveAttribute('aria-current', 'page');
     const doorTab = page.locator('#scan-door-tab');
     if ((await doorTab.getAttribute('aria-expanded')) !== 'true') await doorTab.click();
     await page.locator('#scan-pane-tab-sound').click();
@@ -104,7 +70,7 @@ test('음원 목록 켜기·확률·순서·위치 열기와 티켓 확인 진�
     await expect(prog.locator('.snd-prog-left')).toHaveText('3 남음');
     await expect(prog.locator('.snd-prog-next')).toHaveText('다음 10회');
     await expect(prog.locator('progress')).toHaveJSProperty('value', 0.7);
-    await expect(page.locator('.snd-row .snd-name')).toHaveText(['A', '특수', 'B']);
+    await expect(page.locator('.snd-row .snd-name')).toHaveText(['A', 'B', '특수']);
     // 긴 이름이어도 줄이 목록 폭을 넘지 않는다(넘치면 스위치·더보기가 잘리던 회귀)
     const rowFits = await page.evaluate(() => {
       document.querySelector('.snd-row .snd-name').textContent = '[테토] 아리가또 (일본어) 공연 입장 축하 음성 아주 긴 이름';
@@ -115,24 +81,37 @@ test('음원 목록 켜기·확률·순서·위치 열기와 티켓 확인 진�
     await page.locator('.snd-row .snd-name').first().evaluate((node) => { node.textContent = 'A'; });
     await page.locator('#scan-settings').screenshot({ path: test.info().outputPath('scan-sound-panel.png') });
 
-    // 설정창에서도 같은 규칙으로 저장한다: 켜기는 equal, 확률 입력은 edit(고친 줄 번호), 위치 열기는 그 음원
+    // 저장 규칙: 켜기·끄기는 equal, 확률 입력은 edit(고친 줄 번호), 위치 열기는 그 음원
     const before = sent.length;
     await page.getByRole('switch', { name: 'B 사용' }).click();
     await expect.poll(() => sent.length).toBe(before + 1);
     expect(lastPut(sent).rebalance).toBe('equal');
-    expect(lastPut(sent).rules[2].enabled).toBe(true);
+    expect(lastPut(sent).rules[1].enabled).toBe(false);
+    await expect(page.getByRole('switch', { name: 'B 사용' })).toBeFocused();
     await page.locator('.snd-row').nth(0).locator('[data-action="edit"]').click();
     await page.locator('[data-action="ed-weight"]').fill('40');
     await page.locator('[data-action="ed-save"]').click();
     await expect.poll(() => sent.length).toBe(before + 2);
     expect(lastPut(sent)).toMatchObject({ rebalance: 'edit', edited_index: 0 });
     expect(lastPut(sent).rules[0].weight).toBe(40);
-    await page.locator('.snd-row').nth(1).locator('[data-action="more"]').click();
+    await page.locator('.snd-row').nth(2).locator('[data-action="more"]').click();
     await Promise.all([
       page.waitForResponse((response) => response.url().includes('/sound/reveal')),
       page.getByRole('menuitem', { name: '파일 위치 열기' }).click(),
     ]);
     expect(sent.at(-1)).toEqual({ path: '/local/v1/settings/sound/reveal', body: { sound_path: 'Resources/sound/특수.mp3' } });
+
+    // 테스트 칸(설정 화면에서 옮김): 오프라인 스캔 켜기와 테스트 QR 생성
+    await page.locator('.snd-test > summary').click();
+    await page.getByRole('switch', { name: '오프라인 스캔 · 기록 안 함' }).click();
+    await expect.poll(() => sent.filter((item) => item.path.endsWith('/settings/debug')).length).toBe(1);
+    expect(sent.at(-1).body).toMatchObject({ offline_scan_mode: true });
+    await expect(page.getByRole('switch', { name: '오프라인 스캔 · 기록 안 함' })).toBeChecked();
+    await expect(page.locator('.snd-test .is-test')).toBeVisible();
+    await page.getByRole('textbox', { name: '테스트 주문번호' }).fill('demo-002');
+    await page.getByRole('button', { name: 'QR 생성' }).click();
+    await expect(page.locator('.snd-test-qr img')).toHaveAttribute('alt', '테스트 QR DEMO-002');
+    await page.locator('#scan-settings').screenshot({ path: test.info().outputPath('scan-test-tools.png') });
     expect(errors).toEqual([]);
   } finally {
     await app.close();

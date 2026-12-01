@@ -1,11 +1,12 @@
 // 주문 검색 화면: 현재 행사 주문 목록·검색·수령 상태 필터, 상세, 영수증 미리보기·재출력, 처리 기록 초기화.
 // API: /local/v1/orders. 재출력은 수령 기록을 바꾸지 않는다.
 import { announce, button, confirmAction, el } from '../lib/dom.js';
+import { goodsChip } from '../lib/goods.js';
 import { createHeader } from '../lib/header.js';
 
 const SEARCH_DEBOUNCE_MS = 200;
 // 처리상태 이름(PRD F39): 미처리·처리
-const FILTERS = [['all', '전체'], ['pending', '미처리'], ['received', '처리']];
+const FILTERS = [['all', '전체'], ['pending', '미처리'], ['received', '처리'], ['goods', '굿즈 구매']];
 
 let cleanup = [];
 
@@ -32,11 +33,10 @@ export function mount(root, { api, store }) {
   // ── 상세 ──
   const detailBadge = el('span', { className: 'badge', id: 'result-status' });
   const detailName = el('h2', { className: 'order-name' });
+  const detailGoods = el('p', { className: 'goods-flag', hidden: true });
   const detailProcessed = el('p', { className: 'order-processed', id: 'order-processed', hidden: true });
   const detailId = el('p', { className: 'order-id' });
   const detailPhone = el('span', { dataset: { phone: '' } });
-  const admission = el('strong', { dataset: { admission: '' } });
-  const goodsState = el('strong', { dataset: { goodsState: '' } });
   const goodsLines = el('div', { className: 'goods-lines' });
   const seat = el('dd', { dataset: { seat: '' } });
   const tickets = el('dd');
@@ -57,10 +57,7 @@ export function mount(root, { api, store }) {
     el('div', { className: 'result-top' }, el('span', { className: 'result-context' }, '선택한 주문'), detailBadge),
     detailProcessed,
     checkBlock,
-    detailName, detailId, el('p', { className: 'order-contact' }, '연락처 ', detailPhone),
-    el('div', { className: 'state-pair' },
-      el('div', { className: 'state-cell' }, el('span', {}, '입장'), admission),
-      el('div', { className: 'state-cell' }, el('span', {}, '굿즈'), goodsState)),
+    detailName, detailGoods, detailId, el('p', { className: 'order-contact' }, '연락처 ', detailPhone),
     goodsLines,
     el('section', { className: 'work-history' }, el('h3', {}, '현재 행사 처리 내역'),
       el('dl', {}, el('dt', {}, '좌석'), seat, el('dt', {}, '입장권'), tickets, el('dt', {}, '처리 시각'), processedAt, el('dt', {}, '처리 기기'), station),
@@ -74,8 +71,11 @@ export function mount(root, { api, store }) {
   const remainingLines = el('dl', { className: 'order-goods-counts', id: 'goods-remaining-lines' });
   const remainingEmpty = el('p', { className: 'info', id: 'goods-remaining-empty', hidden: true }, '추가 구매 상품 없음');
   const expandButton = button('', () => setGoodsExpanded(!view.goodsExpanded), { id: 'goods-expand', className: 'btn secondary goods-expand', hidden: true, 'aria-expanded': 'false', 'aria-controls': 'goods-remaining-lines' });
+  // 입장권 분류(원본 앱 '티켓 상품 분류'): 고른 상품은 굿즈 수량·상품 줄·굿즈 표시에서 빠지고 상세의 '입장권'에만 보인다.
+  // 영수증 편집의 '입장권으로 분류할 상품'과 같은 설정(ticket_product_names)이다.
+  const classifyButton = button('입장권 분류', () => openTicketDialog(), { id: 'ticket-classify', 'aria-haspopup': 'dialog' });
   const remainingSection = el('section', { className: 'pc-paper order-goods-summary', id: 'goods-remaining', 'aria-labelledby': 'goods-summary-title' },
-    el('div', { className: 'order-goods-heading' }, el('h2', { className: 'h2', id: 'goods-summary-title' }, '상품별 수량'), el('span', { className: 'info' }, '미처리 수량'), expandButton),
+    el('div', { className: 'order-goods-heading' }, el('h2', { className: 'h2', id: 'goods-summary-title' }, '상품별 수량'), el('span', { className: 'info' }, '미처리 수량'), expandButton, classifyButton),
     remainingLines, remainingEmpty);
 
   function setGoodsExpanded(open) {
@@ -136,7 +136,8 @@ export function mount(root, { api, store }) {
     const focused = list.contains(document.activeElement) ? document.activeElement.dataset.order : null;
     list.replaceChildren(...orders.map((o) => {
       const row = el('button', { className: 'order-row', type: 'button', dataset: { order: o.order_number }, 'aria-controls': 'result', 'aria-pressed': String(o.order_number === view.selected) },
-        el('span', {}, el('strong', { className: 'row-name' }, o.name || '이름 없음'), el('small', { className: 'row-meta' }, o.order_number)),
+        // 주문번호는 상세에서만 보인다. 굿즈를 산 주문은 이름 옆에 굿즈 수량을 붙인다.
+        el('span', { className: 'row-identity' }, el('strong', { className: 'row-name' }, o.name || '이름 없음'), o.goods_quantity ? goodsChip(o.goods_quantity) : null),
         // 처리된 주문은 누가 처리했는지(PC 또는 휴대폰 이름)를 배지 아래에 함께 보인다.
         el('span', { className: 'row-status' },
           el('span', { className: `badge ${o.received ? 'is-success' : ''}` }, o.received ? '처리' : '미처리'),
@@ -166,9 +167,9 @@ export function mount(root, { api, store }) {
     checkBlock.hidden = !o.needs_check;
     detailName.textContent = o.name || '이름 없음';
     detailId.textContent = o.order_number;
+    detailGoods.hidden = !o.goods_quantity;
+    detailGoods.replaceChildren(...(o.goods_quantity ? [goodsChip(o.goods_quantity)] : []));
     detailPhone.textContent = o.phone || '없음';
-    admission.textContent = o.received ? '완료' : '미완료';
-    goodsState.textContent = o.goods_items.length ? (o.received ? '처리' : '미처리') : '추가 구매 없음';
     goodsLines.replaceChildren(...o.goods_items.map((item) => el('div', { className: 'goods-line' }, el('span', {}, item))));
     seat.textContent = o.seat || '미지정';
     tickets.textContent = o.ticket_items.join(', ') || '없음';
@@ -191,6 +192,7 @@ export function mount(root, { api, store }) {
       drawList();
       drawDetail();
       drawRemaining(view.data.goods_summary);
+      drawClassifyButton();
     } catch (error) {
       if (seq !== loadSeq) return;
       empty.hidden = false;
@@ -201,6 +203,39 @@ export function mount(root, { api, store }) {
         list.removeAttribute('aria-busy');
       }
     }
+  }
+
+  function drawClassifyButton() {
+    const picked = view.data?.ticket_names?.length || 0;
+    classifyButton.textContent = picked ? `입장권 ${picked}종` : '입장권 분류';
+    classifyButton.disabled = !view.data?.products?.length;
+    classifyButton.title = classifyButton.disabled ? '명단을 선택하면 상품을 고를 수 있어요' : '';
+  }
+
+  function openTicketDialog() {
+    const chosen = new Set(view.data?.ticket_names || []);
+    const title = el('h2', { className: 'h2', id: 'ticket-classify-title' }, '입장권으로 분류할 상품');
+    const boxes = (view.data?.products || []).map((name) => el('input', { type: 'checkbox', value: name, checked: chosen.has(name) }));
+    const group = el('div', { className: 'ticket-classify-list', role: 'group', 'aria-labelledby': title.id },
+      boxes.map((box) => el('label', { className: 'ticket-classify-item' }, box, el('span', {}, box.value))));
+    const status = el('p', { className: 'info', role: 'status' });
+    const save = button('저장', async () => {
+      save.disabled = true;
+      try {
+        await api.put('/receipt/settings', { ticket_product_names: boxes.filter((box) => box.checked).map((box) => box.value) });
+        dialog.close();
+        await load();
+      } catch (error) {
+        announce(status, error.message, { error: true }); // 실패하면 고른 상태를 그대로 두고 다시 저장할 수 있게
+        save.disabled = false;
+      }
+    }, { variant: 'primary' });
+    const dialog = el('dialog', { className: 'pc-paper ticket-classify-dialog', 'aria-labelledby': title.id },
+      title, group, status, el('div', { className: 'ticket-classify-actions' }, button('취소', () => dialog.close()), save));
+    dialog.addEventListener('close', () => { dialog.remove(); classifyButton.focus({ preventScroll: true }); });
+    document.body.append(dialog);
+    dialog.showModal();
+    boxes[0]?.focus();
   }
 
   async function copyOrderNumber() {

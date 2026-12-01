@@ -3,7 +3,8 @@ import { createApi } from './lib/api.js';
 import { connectEvents } from './lib/events.js';
 import { createStore } from './lib/store.js';
 
-const SCREENS = ['scan', 'orders', 'receipt', 'setup', 'settings'];
+// 설정 화면은 없앴다: 스캔 사운드·테스트 도구는 티켓 확인의 현장 설정창으로 옮김(옛 #settings 주소는 티켓 확인으로 간다)
+const SCREENS = ['scan', 'orders', 'receipt', 'setup'];
 const DEFAULT_SCREEN = 'scan';
 
 const desktop = window.ticketDesktop;

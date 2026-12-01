@@ -19,7 +19,7 @@ from models.order_model import Order
 from project_paths import copy_data_file_to_managed_location, ensure_managed_data_file
 from services.excel_service import ExcelService
 from services.receipt_settings_store import ReceiptSettingsStore
-from viewmodels.order_rules import active_orders, split_order_goods
+from viewmodels.order_rules import active_orders, goods_quantity, split_order_goods
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +53,7 @@ def order_result(order: Order, ticket_names: list[str]) -> dict:
         "received_at": order.received_at or "",
         "ticket_items": tickets,
         "goods_items": general,
+        "goods_quantity": goods_quantity(general),
     }
 
 

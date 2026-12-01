@@ -33,6 +33,11 @@ def parse_goods_item(item: str) -> tuple[str, int]:
     return (item or "").strip(), 1
 
 
+def goods_quantity(general_goods: list[str]) -> int:
+    """입장권을 뺀 일반 상품의 수량 합(화면의 '굿즈 N' 표시용)."""
+    return sum(qty for name, qty in map(parse_goods_item, general_goods) if name)
+
+
 def goods_counts(orders: list[Order], ticket_names: list[str] | set[str]) -> list[tuple[str, int, int]]:
     """상품별 (이름, 남은 수량, 주문 총수량). 입장권으로 분류한 상품은 뺀다.
 

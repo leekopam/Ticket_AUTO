@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from models.order_model import Order
-from viewmodels.order_rules import goods_counts, goods_remaining
+from viewmodels.order_rules import goods_counts, goods_quantity, goods_remaining
 
 
 def _order(number: str, goods: list[str], received: bool) -> Order:
@@ -67,3 +67,9 @@ def test_goods_counts_leave_out_unpaid_orders() -> None:
         Order(order_number="B", goods=["키링 x5"], payment_status="입금대기", payment_status_known=True),
     ]
     assert goods_counts(orders, []) == [("키링", 1, 1)]
+
+
+def test_goods_quantity_sums_units_not_kinds() -> None:
+    # 화면의 '굿즈 N'은 종류 수가 아니라 수량 합(수량 접미사가 없으면 1개)
+    assert goods_quantity(["키링 x3", "포토카드", "포스터 ×2"]) == 6
+    assert goods_quantity([]) == 0

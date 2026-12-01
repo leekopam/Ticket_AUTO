@@ -26,6 +26,7 @@ from viewmodels.order_rules import (
     build_ops_index,
     format_work_time,
     goods_counts,
+    goods_quantity,
     matches_order_query,
     split_order_goods,
     work_log_time_key,
@@ -35,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 PREFIX = f"{API_PREFIX}/orders"
 ORDERS_CHANGED = "orders.changed"
-FILTERS = ("all", "pending", "received")
+FILTERS = ("all", "pending", "received", "goods")
 # 스캔이 돌고 있으면 기록 초기화와 수령 기록이 겹칠 수 있다.
 RESET_ALLOWED_RUNTIME_STATES = {"IDLE", "ERROR"}
 # 스캔 처리가 끝난 주문상태와 같게 남긴다(main.py 정상 처리 경로)
@@ -76,7 +77,7 @@ def create_orders_router(
             return error_response("INVALID_FILTER", "알 수 없는 수령 상태 필터예요.", 422)
         if not ensure_managed_data_file().exists():
             # 새 설치 PC: 명단이 아직 없으면 오류 대신 빈 목록(화면이 명단 선택을 안내한다)
-            return {"total": 0, "counts": {"received": 0, "pending": 0}, "orders": [], "goods_summary": []}
+            return {"total": 0, "counts": {"received": 0, "pending": 0}, "orders": [], "goods_summary": [], "products": [], "ticket_names": []}
         excel = excel_provider()
         # 취소·환불 주문은 기본 운영 목록·건수·상품 집계에서 뺀다(PRD F04)
         orders = active_orders(excel.search_orders_all(""))
@@ -94,6 +95,8 @@ def create_orders_router(
             if hidden_by_filter:
                 continue
             general, tickets = split_order_goods(order.goods, ticket_names)
+            if filter == "goods" and not general:
+                continue
             record = ops_index.get(order.order_number.upper())
             # 처리 기기는 수령된 주문에만 의미가 있다.
             device_text = operator_label(record, device_lookup, order_received=True) if order.is_received else ""
@@ -112,6 +115,7 @@ def create_orders_router(
                 "device_text": device_text,
                 "ticket_items": tickets,
                 "goods_items": general,
+                "goods_quantity": goods_quantity(general),
             })
         if filter == "received":
             # 수령 완료 목록은 방금 처리한 주문이 맨 위(기존 작업 기록 화면과 같음). 나머지는 명단 순서.
@@ -126,6 +130,9 @@ def create_orders_router(
                 {"name": name, "remaining": left, "total": total}
                 for name, left, total in goods_counts(orders, ticket_names)
             ],
+            # 입장권 분류 팝업: 명단의 상품 열 전체와 현재 입장권으로 고른 이름
+            "products": excel.get_product_names(),
+            "ticket_names": list(ticket_names),
         }
 
     @router.get("/{order_number}/receipt-preview")

@@ -188,3 +188,12 @@
 /* 앱: 탭 첫 묶음은 위 고정 영역의 구분선과 겹치지 않게 윗선을 뺀다. 제어 줄은 누적 횟수를 왼쪽, 버튼을 오른쪽 끝에 둔다(전체 켜기 스위치 없음) */
 .scan-camera-pane > .scan-settings-group:first-child { border-top:0; padding-top:0; }
 .snd-control #snd-count { margin-right:auto; }
+
+/* 테스트 칸: 테스트 QR 생성(입력칸은 편집 칸과 같은 모양) */
+.snd-test-form { display:flex; align-items:center; gap:8px; }
+.snd-test-form .input { flex:1; min-width:0; height:40px; min-height:40px; border:1px solid var(--c-line-strong); border-radius:4px; background:var(--c-surface); font-size:var(--fs-sub); }
+.snd-test-form .btn.small { flex:none; height:40px; min-height:40px; padding:0 14px; border-radius:4px; font-size:var(--fs-sub); }
+.snd-test-qr { display:grid; justify-items:start; gap:4px; }
+.snd-test-qr:empty { display:none; }
+.snd-test-qr img { display:block; border:1px solid var(--c-line); border-radius:4px; }
+.snd-test-qr small { font-size:var(--snd-small); color:var(--c-text-2); }

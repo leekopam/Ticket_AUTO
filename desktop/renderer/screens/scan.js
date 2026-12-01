@@ -1,6 +1,7 @@
 // 티켓 확인 화면: 운영 시작·중지, 명단 교체, 카메라 미리보기·선택·초점, 처리 결과, 현장 도구, 주문 목록.
 // QR 인식부터 위치폼 수령·기록·출력까지는 백엔드 런타임이 자동으로 처리한다(수동 확정 버튼 없음).
 import { announce, button, el } from '../lib/dom.js';
+import { goodsChip } from '../lib/goods.js';
 import { createHeader, runtimeLabel } from '../lib/header.js';
 import { createScanDoor } from './scan-door.js';
 import { createSoundPanel } from './scan-sound-panel.js';
@@ -101,6 +102,7 @@ export function mount(root, { api, store }) {
   // ── 처리 결과 ──
   const resultStatus = el('span', { className: 'badge', id: 'result-status' }, '대기');
   const resultName = el('h2', { className: 'order-name' }, '다음 QR 대기');
+  const resultGoods = el('p', { className: 'goods-flag', hidden: true });
   const resultId = el('p', { className: 'order-id' });
   const resultPhone = el('span', { dataset: { phone: '' } });
   const resultContact = el('p', { className: 'order-contact', hidden: true }, '연락처 ', resultPhone);
@@ -109,10 +111,11 @@ export function mount(root, { api, store }) {
   const seatLine = el('p', { className: 'order-received', id: 'order-seat', hidden: true });
   const ticketLine = el('p', { className: 'order-received', id: 'order-tickets', hidden: true });
   const goodsLines = el('div', { className: 'goods-lines', tabIndex: 0, 'aria-label': '스캔한 주문의 굿즈 목록' });
-  const purchase = el('section', { className: 'purchase-items', 'aria-label': '추가 구매 상품', hidden: true }, el('h3', {}, '추가 구매 상품'), goodsLines);
+  const purchaseTitle = el('h3', { className: 'goods-heading' }, '추가 구매 상품');
+  const purchase = el('section', { className: 'purchase-items', 'aria-label': '추가 구매 상품', hidden: true }, purchaseTitle, goodsLines);
   const result = el('section', { className: 'result-panel scan-result', id: 'result', 'aria-label': '처리 결과', 'aria-live': 'polite' },
     el('div', { className: 'result-top' }, resultStatus),
-    el('div', { className: 'scan-identity' }, resultName, resultId, resultContact, seatLine, ticketLine, receivedAt, statusNote),
+    el('div', { className: 'scan-identity' }, resultName, resultGoods, resultId, resultContact, seatLine, ticketLine, receivedAt, statusNote),
     purchase);
 
   const workContent = el('div', { className: 'work-content' }, aside,
@@ -170,6 +173,12 @@ export function mount(root, { api, store }) {
     receivedAt.hidden = !order.received_at;
     receivedAt.textContent = order.received_at ? `수령 시각 ${order.received_at}` : '';
     purchase.hidden = !order.goods_items.length;
+    // 굿즈를 산 주문은 이름 아래 굿즈 수량과 굿즈 칸 강조(입장권은 빼고 센다)
+    const goodsQuantity = order.goods_quantity || 0;
+    resultGoods.hidden = !goodsQuantity;
+    resultGoods.replaceChildren(...(goodsQuantity ? [goodsChip(goodsQuantity)] : []));
+    purchaseTitle.textContent = `굿즈 ${goodsQuantity}개`;
+    result.classList.toggle('has-goods', goodsQuantity > 0);
     goodsLines.replaceChildren(...order.goods_items.map((item) => el('div', { className: 'goods-line' }, el('span', {}, item))));
   }
 
@@ -205,6 +214,8 @@ export function mount(root, { api, store }) {
       seatLine.hidden = true;
       ticketLine.hidden = true;
       purchase.hidden = true;
+      resultGoods.hidden = true;
+      result.classList.remove('has-goods');
     }
   }
 
@@ -216,7 +227,7 @@ export function mount(root, { api, store }) {
       const name = item.name || unknownName || item.order_id || '주문 확인 불가';
       return el('li', { className: 'recent-row' },
         el('span', { className: 'recent-time' }, (item.at || '').slice(0, 5)),
-        el('span', { className: 'recent-name' }, reason && name !== reason ? `${name} · ${reason}` : name),
+        el('span', { className: 'recent-name' }, reason && name !== reason ? `${name} · ${reason}` : name, item.goods_quantity ? goodsChip(item.goods_quantity) : null),
         badge);
     }));
     recentEmpty.hidden = items.length > 0;

@@ -178,6 +178,15 @@ class OrdersApiTest(unittest.TestCase):
         bad = self.client.get("/local/v1/orders", headers=HEADERS, params={"filter": "x"})
         self.assertEqual(bad.status_code, 422)
 
+    def test_goods_filter_quantity_and_ticket_classification_choices(self) -> None:
+        # 굿즈 구매 필터는 입장권만 산 주문을 빼고, 굿즈 수량은 입장권을 뺀 수량 합이다
+        data = self.get(filter="goods")
+        self.assertEqual([o["order_number"] for o in data["orders"]], ["ORDER-001"])
+        self.assertEqual(data["orders"][0]["goods_quantity"], 2)
+        self.assertEqual(self.get()["orders"][1]["goods_quantity"], 0)
+        # 입장권 분류 팝업: 명단의 상품 열 전체와 현재 고른 입장권
+        self.assertEqual((data["products"], data["ticket_names"]), (["일반 입장권", "키링"], ["일반 입장권"]))
+
     def test_new_install_without_roster_returns_empty_list(self) -> None:
         missing = Path(self._tmp.name) / "missing.xlsx"
         with mock.patch("backend.orders_api.ensure_managed_data_file", return_value=missing):
