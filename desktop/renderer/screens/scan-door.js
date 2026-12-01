@@ -91,7 +91,10 @@ export function createScanDoor({ content, header, panes }) {
   // 화면에 붙은 뒤 호출: 첫 열기 멈칫 방지까지 포함해 기억된 상태로 놓는다.
   // 문 층을 열린 자리에서 처음 그리는 비용(시안 실측 28~35ms)을 미리 치르려고, 실제 문을 거의 투명하게
   // 열린 자리에 두 프레임 그린 뒤 애니메이션 없이 닫는다(시안 실측 7~21ms). 상태·키보드 잠금은 바꾸지 않는다.
+  let starting = false;
+  let pendingPane = null; // 첫 그리기 준비 중 들어온 열기 요청(준비가 끝나면 연다)
   function start() {
+    starting = true;
     placeDoor();
     const remembered = readPref(OPEN_KEY, '0') === '1';
     frame.classList.add('no-motion');
@@ -110,6 +113,8 @@ export function createScanDoor({ content, header, panes }) {
       }
       frame.classList.remove('no-motion');
       placeDoor();
+      starting = false;
+      if (pendingPane) { const key = pendingPane; pendingPane = null; openPane(key); }
     });
   }
 
@@ -119,5 +124,13 @@ export function createScanDoor({ content, header, panes }) {
     removeEventListener('scroll', placeDoor, { capture: true });
   }
 
-  return { element: frame, start, destroy };
+  // 머리줄 '테스트 중' 배지 등 밖에서 특정 탭으로 연다
+  // 첫 그리기 준비(미리 그린 뒤 닫기) 중이면 그 닫기가 덮어쓰지 않게 준비가 끝난 뒤 연다.
+  function openPane(key) {
+    showPane(key);
+    if (starting) { pendingPane = key; return; }
+    setOpen(true);
+  }
+
+  return { element: frame, start, destroy, openPane };
 }

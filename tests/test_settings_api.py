@@ -50,6 +50,7 @@ class SettingsApiTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.hub = EventHub()
+        self.published: list[tuple[str, dict]] = []
         self.audio = FakeAudio()
         self.revealed: list[Path] = []
         self.sound_service = ScanSuccessSoundService(state_store=ScanSuccessSoundStateStore(str(root / "count.json")))
@@ -58,7 +59,7 @@ class SettingsApiTest(unittest.TestCase):
             debug_store=TicketDebugSettingsStore(str(root / "debug.json")),
             sound_service=self.sound_service,
             audio_player=self.audio,
-            publish=self.hub.publish,
+            publish=lambda kind, data: (self.published.append((kind, data)), self.hub.publish(kind, data))[1],
             reveal=self.revealed.append,
         )
         app = create_local_api_app(token="t", port=PORT, hub=self.hub, snapshot_provider=dict,
@@ -148,6 +149,10 @@ class SettingsApiTest(unittest.TestCase):
         saved = self.client.put("/local/v1/settings/debug", headers=HEADERS, json={"offline_scan_mode": True}).json()
         self.assertTrue(saved["offline_scan_mode"])
         self.assertFalse(saved["count_scan_success_as_processed"])
+        # 변경 알림에 테스트 옵션 상태가 실려 모든 화면 머리줄 배지가 바로 갱신된다
+        kind, data = self.published[-1]
+        self.assertEqual(kind, "settings.changed")
+        self.assertTrue(data["debug"]["offline_scan_mode"])
 
     def test_test_qr_contains_uppercased_test_order(self) -> None:
         data = self.client.post("/local/v1/settings/test-qr", headers=HEADERS, json={"order_number": "demo-002"}).json()

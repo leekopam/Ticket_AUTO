@@ -66,6 +66,8 @@ function validate(draft) {
   return '';
 }
 
+const OPEN_FOCUS_DELAY_MS = 400; // 설정창 첫 그리기 준비(몇 프레임)와 열림 움직임(250ms)이 끝난 뒤
+
 export function createSoundPanel({ api }) {
   const view = { sound: null, debug: null, editAt: -1, draft: null, error: '', playing: '', busy: false, flash: new Set(), prevProgress: new Map(), listKey: '', pendingFocus: null };
   const status = el('p', { className: 'snd-status', role: 'status' });
@@ -425,5 +427,14 @@ export function createSoundPanel({ api }) {
     }
   }
 
-  return { element, load };
+  // 머리줄 배지에서 열 때: 테스트 칸을 펼치고, 설정창이 다 열린 뒤 그 칸으로 초점을 옮긴다
+  function openTest() {
+    testSection.open = true;
+    setTimeout(() => {
+      testSection.scrollIntoView({ block: 'nearest' });
+      testSection.querySelector('summary').focus({ preventScroll: true });
+    }, OPEN_FOCUS_DELAY_MS);
+  }
+
+  return { element, load, openTest };
 }

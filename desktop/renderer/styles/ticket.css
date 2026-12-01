@@ -89,3 +89,14 @@ body.platform-desktop[data-template],body.platform-mobile[data-template]{--fs-bo
 .recent-name .goods-chip { margin-left:8px; }
 .goods-heading { margin:0 0 8px; color:var(--c-goods); font-size:16px; font-weight:600; }
 .platform-desktop[data-view=scan] .scan-result.has-goods .purchase-items { border-left:3px solid var(--c-goods); }
+
+/* 운영(스캔) 중지: 시작(파란 채움)과 짝을 이루는 빨간 채움 버튼 */
+.btn.stop { background:var(--c-danger); border-color:var(--c-danger); color:#fff; }
+.btn.stop:hover { background:#C8232A; border-color:#C8232A; }
+.btn.stop:active { background:#AE1E24; border-color:#AE1E24; }
+
+/* 테스트 모드 배지(머리줄): 경고색 + 글자로 상태를 말한다. 오프라인(기록 안 함)은 진하게 */
+.test-mode-badge { display:inline-flex; align-items:center; min-height:32px; padding:4px 12px; border:1px solid var(--c-warning); border-radius:4px; background:var(--c-warning-tint); color:var(--c-warning-tint-text); font:inherit; font-size:14px; font-weight:600; white-space:nowrap; cursor:pointer; }
+.test-mode-badge[hidden] { display:none; }
+.test-mode-badge.is-offline { background:var(--c-warning); border-color:var(--c-warning); color:#fff; }
+.test-mode-badge:focus-visible { outline:2px solid var(--c-brand); outline-offset:2px; }

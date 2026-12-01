@@ -112,7 +112,8 @@ def create_settings_router(
         }
 
     def changed() -> None:
-        publish(SETTINGS_CHANGED, {})
+        # 테스트 옵션 상태를 함께 보낸다: 모든 화면 머리줄의 '테스트 중' 배지가 다시 조회하지 않고 갱신한다.
+        publish(SETTINGS_CHANGED, {"debug": debug_store.load().to_dict()})
 
     def add_rule_for(sound_path: str, name: str) -> dict:
         settings = settings_store.load()

@@ -52,6 +52,32 @@ test('티켓 확인 화면이 명단 현황과 중지 상태의 조작을 보여
     await page.screenshot({ path: test.info().outputPath('scan-settings-open.png') });
     await page.keyboard.press('Escape');
     await expect(doorTab).toHaveAttribute('aria-expanded', 'false');
+
+    // 스캔 중지는 빨간 채움(시작 파랑과 짝). 중지 상태라 숨어 있어도 모양은 정해져 있다.
+    await expect(page.locator('#change-roster')).toHaveClass(/\bstop\b/);
+    await expect(page.locator('#start-operation')).toHaveClass(/\bprimary\b/);
+    // 테스트 모드 배지: 실제 테스트 옵션(설정창 테스트 칸 스위치)과 같은 상태를 머리줄에 보인다(설정은 바꾸지 않는다)
+    const switches = await page.locator('.snd-test input[role=switch]').evaluateAll((nodes) => nodes.map((n) => n.checked));
+    const badge = page.locator('#test-mode-badge');
+    if (switches.some(Boolean)) {
+      await expect(badge).toHaveText(switches[2] ? '테스트 중 · 기록 안 함' : '테스트 중');
+      // 다른 화면에서 눌러도 티켓 확인의 테스트 칸이 열린다
+      await page.locator('[data-nav="orders"]').click();
+      await expect(page.locator('h1')).toHaveText('주문 검색');
+      await page.locator('#test-mode-badge').click();
+      await expect(page.locator('h1')).toHaveText('티켓 확인');
+      await expect(page.locator('#scan-door-tab')).toHaveAttribute('aria-expanded', 'true');
+      await expect(page.locator('.snd-test')).toHaveJSProperty('open', true);
+      await expect(page.locator('.snd-test > summary')).toBeFocused();
+      // 실제로 화면 안에 열려야 한다(첫 그리기 준비가 열기 요청을 덮어써 화면 밖에 남던 회귀)
+      await expect(page.locator('#scan-settings')).toBeInViewport();
+      await expect(page.locator('.snd-test > summary')).toBeInViewport();
+      await page.screenshot({ path: test.info().outputPath('scan-test-badge.png') });
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#scan-door-tab')).toHaveAttribute('aria-expanded', 'false');
+    } else {
+      await expect(badge).toBeHidden();
+    }
     await page.screenshot({ path: test.info().outputPath('scan-screen.png') });
     expect(errors).toEqual([]);
   } finally {

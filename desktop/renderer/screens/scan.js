@@ -14,6 +14,8 @@ const RECONNECT_MS = 1000;
 const LOAD_RETRY_MS = 3000;
 const FRAME_HEADER_BYTES = 8;
 
+const TEST_REQUEST_FRESH_MS = 3000; // 다른 화면의 '테스트 중' 배지를 누르고 이 화면이 그려질 때까지
+
 let cleanup = [];
 
 export function mount(root, { api, store }) {
@@ -30,7 +32,7 @@ export function mount(root, { api, store }) {
   const rosterSummary = el('span', { id: 'excel-filename', className: 'is-loading' }, '불러오는 중');
   const rosterInput = el('input', { id: 'excel', type: 'file', accept: '.xlsx,.xlsm', hidden: true, 'aria-label': '위치폼 엑셀 선택' });
   const chooseButton = button('파일 선택', () => rosterInput.click(), { 'aria-controls': 'excel', 'aria-describedby': 'file-note', dataset: { action: 'choose-excel' } });
-  const stopButton = button('스캔 중지', () => stopRuntime(), { id: 'change-roster', 'aria-describedby': 'file-note' });
+  const stopButton = button('스캔 중지', () => stopRuntime(), { id: 'change-roster', variant: 'stop', 'aria-describedby': 'file-note' });
   const startButton = button('운영 시작', () => startRuntime(), { id: 'start-operation', variant: 'primary', disabled: true });
   const operationBar = el('section', { className: 'operation-bar', 'aria-label': '행사 명단과 운영' },
     el('div', { className: 'excel-control' },
@@ -378,10 +380,17 @@ export function mount(root, { api, store }) {
       soundPanel.load();
     }
     if (area === 'settingsChanged') soundPanel.load();
+    if (area === 'openTestTools') openTestTools();
     // 재연결이 끝나 빈 메시지가 오면 운영 상태 문구로 돌아간다('재연결 중'이 남지 않게).
     if (area === 'cameraStatus') cameraStatus.textContent = state.cameraStatus.message || cameraText(state);
     if (area === 'ordersChanged') load();
   });
+  function openTestTools() {
+    door.openPane('sound');
+    soundPanel.openTest();
+  }
+  const testRequest = store.get().openTestTools;
+  if (testRequest && Date.now() - testRequest.at < TEST_REQUEST_FRESH_MS) openTestTools();
   drawRuntime(store.get());
   cleanup = [off, header.destroy, door.destroy, () => { closed = true; socket?.close(); clearTimeout(view.retryTimer); }];
   load();

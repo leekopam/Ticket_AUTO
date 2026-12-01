@@ -29,7 +29,18 @@ export function createHeader({ title, store, tools = [] }) {
   stateText.dataset.operationState = '';
   stateText.setAttribute('role', 'status');
   operation.append(stateText);
-  toolsBox.append(operation, ...tools);
+  // 테스트 옵션이 켜져 있으면 모든 화면에서 운영 상태 옆에 보인다(설정창을 닫아도 '기록 안 함'을 놓치지 않게).
+  // 누르면 티켓 확인의 현장 설정창 테스트 칸을 연다.
+  const testBadge = document.createElement('button');
+  testBadge.type = 'button';
+  testBadge.className = 'test-mode-badge';
+  testBadge.id = 'test-mode-badge';
+  testBadge.hidden = true;
+  testBadge.addEventListener('click', () => {
+    store.set('openTestTools', { at: Date.now() });
+    if (location.hash !== '#scan') location.hash = '#scan';
+  });
+  toolsBox.append(testBadge, operation, ...tools);
   header.append(heading, toolsBox);
 
   function render(state) {
@@ -37,6 +48,11 @@ export function createHeader({ title, store, tools = [] }) {
     stateText.textContent = offline ? '백엔드 연결 끊김 · 다시 연결 중' : runtimeLabel(state.runtime.state);
     operation.dataset.state = offline ? 'OFFLINE' : state.runtime.state;
     stateText.title = offline ? '' : state.runtime.message || '';
+    const debug = state.debug || {};
+    const testing = Boolean(debug.count_scan_success_as_processed || debug.play_sound_for_duplicate_received_qr || debug.offline_scan_mode);
+    testBadge.hidden = !testing;
+    testBadge.textContent = debug.offline_scan_mode ? '테스트 중 · 기록 안 함' : '테스트 중';
+    testBadge.classList.toggle('is-offline', Boolean(debug.offline_scan_mode));
   }
   render(store.get());
   const unsubscribe = store.subscribe(render);

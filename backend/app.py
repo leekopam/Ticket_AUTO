@@ -183,11 +183,13 @@ def main() -> int:
         if server is not None:
             server.should_exit = True
 
+    debug_store = TicketDebugSettingsStore()
     app = create_local_api_app(
         token=token,
         port=port,
         hub=hub,
-        snapshot_provider=lambda: {"runtime": {"state": runtime_manager.state}},
+        # 테스트 옵션(오프라인 스캔 등)은 재연결 때도 머리줄 배지에 바로 보이게 스냅샷에 함께 담는다
+        snapshot_provider=lambda: {"runtime": {"state": runtime_manager.state}, "debug": debug_store.load().to_dict()},
         request_shutdown=request_shutdown,
         camera=frames,
         routers=(
@@ -216,7 +218,7 @@ def main() -> int:
             ),
             create_settings_router(
                 settings_store=settings_store,
-                debug_store=TicketDebugSettingsStore(),
+                debug_store=debug_store,
                 sound_service=ScanSuccessSoundService(),
                 audio_player=WindowsAudioService(),
                 publish=hub.publish,
