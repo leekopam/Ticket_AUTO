@@ -1,4 +1,4 @@
-// 티켓 확인 화면: 운영 시작·중지, 명단 교체, 카메라 미리보기·선택·초점, 처리 결과, 현장 도구, 주문 목록.
+// 티켓 확인 화면: 운영 시작·중지, 명단 교체, 카메라 미리보기·선택·초점, 처리 결과, 현장 도구, 현재 행사 주문 목록.
 // QR 인식부터 위치폼 수령·기록·출력까지는 백엔드 런타임이 자동으로 처리한다(수동 확정 버튼 없음).
 import { announce, button, el } from '../lib/dom.js';
 import { goodsChip } from '../lib/goods.js';
@@ -15,6 +15,11 @@ const LOAD_RETRY_MS = 3000;
 const FRAME_HEADER_BYTES = 8;
 
 const TEST_REQUEST_FRESH_MS = 3000; // 다른 화면의 '테스트 중' 배지를 누르고 이 화면이 그려질 때까지
+const SEARCH_DEBOUNCE_MS = 200;
+// 인식 뒤 판정이 오지 않는 경우(처리 중 예외 등)에도 목록 선택이 영영 막히지 않게 하는 상한
+const PROCESSING_HOLD_MS = 15000;
+// 현재 행사 주문 필터(시안 D 빠른 관제와 같음). 주문 검색 화면의 '굿즈 구매'는 이 화면에 두지 않는다.
+const ORDER_FILTERS = [['all', '전체'], ['pending', '미처리'], ['received', '처리']];
 
 let cleanup = [];
 
@@ -120,8 +125,22 @@ export function mount(root, { api, store }) {
     el('div', { className: 'scan-identity' }, resultName, resultGoods, resultId, resultContact, seatLine, ticketLine, receivedAt, statusNote),
     purchase);
 
+  // ── 현재 행사 주문: 처리 결과 아래에서 바로 사람을 찾는다(시안 D). 행을 누르면 결과 카드에 그 주문을 보인다. ──
+  const orderView = { q: '', filter: 'all', selected: null, orders: [] };
+  const orderTotal = el('span', { dataset: { orderTotal: '' } }, '0');
+  const orderSearch = el('input', { type: 'search', placeholder: '이름·연락처·주문번호', 'aria-label': '이름 연락처 주문번호 검색' });
+  const orderFilterButtons = ORDER_FILTERS.map(([key, label]) => el('button', { type: 'button', onclick: () => setOrderFilter(key), dataset: { filter: key }, 'aria-pressed': String(key === 'all') }, label));
+  const orderList = el('div', { className: 'mini-list', id: 'order-list', 'aria-label': '주문 목록' });
+  const orderEmpty = el('p', { id: 'search-empty', hidden: true });
+  const scanOrders = el('section', { className: 'scan-orders', 'aria-labelledby': 'scan-orders-title' },
+    el('div', { className: 'section-head' }, el('h2', { className: 'h2', id: 'scan-orders-title' }, '현재 행사 주문'), el('span', {}, orderTotal, '건')),
+    el('label', { className: 'search' }, orderSearch),
+    el('div', { className: 'filters', 'aria-label': '수령 상태 필터' }, orderFilterButtons),
+    el('div', { className: 'list-heading' }, el('span', {}, '주문'), el('span', {}, '굿즈 상태')),
+    orderList, orderEmpty);
+
   const workContent = el('div', { className: 'work-content' }, aside,
-    el('main', { className: 'work-main' }, el('div', { className: 'list-workspace' }, result)));
+    el('main', { className: 'work-main' }, el('div', { className: 'list-workspace' }, result, scanOrders)));
   const door = createScanDoor({ content: workContent, header: header.element, panes: [
     { key: 'sound', label: '사운드', element: soundPanel.element },
     { key: 'camera', label: '카메라', element: cameraPane },
@@ -190,6 +209,7 @@ export function mount(root, { api, store }) {
   }
 
   function drawOutcome(outcome) {
+    endScan();
     const [label, tone, kind, unknownName, reason] = OUTCOMES[outcome.outcome] || OUTCOMES.failed;
     view.outcomeStage = kind;
     document.body.dataset.stage = kind;
@@ -224,6 +244,91 @@ export function mount(root, { api, store }) {
       purchase.hidden = true;
       resultGoods.hidden = true;
       result.classList.remove('has-goods', 'goods-given');
+    }
+  }
+
+  // 목록에서 고른 주문을 결과 카드에 보인다. 배지는 스캔 판정이 아니라 주문의 처리 상태다.
+  // 스캔 판정을 기다리는 동안에는 결과 카드를 바꾸지 않는다(판정 표시가 가려지지 않게).
+  function selectOrder(order) {
+    if (view.processing) return;
+    drawResult({ ...order, received_at: order.received ? order.time_text : '' });
+    orderView.selected = order.order_number;
+    // 운영 상태가 바뀌어 다시 그려도 '처리 중' 모양이 되지 않게 대기 모양을 유지한다
+    view.outcomeStage = 'idle';
+    document.body.dataset.stage = 'idle';
+    resultStatus.textContent = order.received ? '처리' : '미처리';
+    resultStatus.className = `badge ${order.received ? 'is-success' : order.needs_check ? 'is-warning' : ''}`;
+    delete resultStatus.dataset.outcome;
+    statusNote.textContent = order.needs_check ? '처리 결과 확인 필요' : '';
+    view.noteFromRuntime = false;
+    drawOrders();
+  }
+
+  // 실제 스캔(인식→판정) 동안 목록 선택을 막고, 고른 주문 표시는 끝낸다
+  function beginScan() {
+    view.processing = true;
+    clearTimeout(view.processingTimer);
+    view.processingTimer = setTimeout(() => { view.processing = false; }, PROCESSING_HOLD_MS);
+    clearSelection();
+  }
+  function endScan() {
+    view.processing = false;
+    clearTimeout(view.processingTimer);
+    clearSelection();
+  }
+  function clearSelection() {
+    if (!orderView.selected) return;
+    orderView.selected = null;
+    drawOrders();
+  }
+
+  function drawOrders() {
+    const focused = orderList.contains(document.activeElement) ? document.activeElement.dataset.order : null;
+    orderList.replaceChildren(...orderView.orders.map((o) => {
+      const row = el('button', { className: 'order-row', type: 'button', dataset: { order: o.order_number }, 'aria-controls': 'result', 'aria-pressed': String(o.order_number === orderView.selected) },
+        el('span', { className: 'row-identity' }, el('strong', { className: 'row-name' }, o.name || '이름 없음'), o.goods_quantity ? goodsChip(o.goods_quantity) : null,
+          el('small', { className: 'row-meta' }, o.order_number)),
+        el('span', { className: `badge ${o.received ? 'is-success' : o.needs_check ? 'is-warning' : ''}` }, o.received ? '처리' : '미처리'));
+      row.addEventListener('click', () => selectOrder(o));
+      return row;
+    }));
+    if (focused) orderList.querySelector(`[data-order="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  }
+
+  function setOrderFilter(key) {
+    orderView.filter = key;
+    for (const b of orderFilterButtons) b.setAttribute('aria-pressed', String(b.dataset.filter === key));
+    loadOrders();
+  }
+
+  let orderDebounce = null;
+  orderSearch.addEventListener('input', () => {
+    clearTimeout(orderDebounce);
+    orderDebounce = setTimeout(() => { orderView.q = orderSearch.value.trim(); loadOrders(); }, SEARCH_DEBOUNCE_MS);
+  });
+
+  // 명단 변경·판정·필터가 겹치면 응답 순서가 바뀔 수 있다. 가장 최근 요청의 응답만 그린다.
+  let orderSeq = 0;
+  async function loadOrders() {
+    const seq = ++orderSeq;
+    orderList.setAttribute('aria-busy', 'true');
+    try {
+      const data = await api.get(`/orders?${new URLSearchParams({ q: orderView.q, filter: orderView.filter })}`);
+      if (seq !== orderSeq) return;
+      orderView.orders = data.orders;
+      orderTotal.textContent = String(data.total);
+      const selected = data.orders.find((o) => o.order_number === orderView.selected);
+      if (selected) selectOrder(selected); // 처리 상태가 바뀌었으면 결과 카드도 맞춘다
+      else drawOrders();
+      const searching = orderView.q || orderView.filter !== 'all';
+      orderEmpty.hidden = data.orders.length > 0;
+      orderEmpty.textContent = data.total === 0 ? '명단에 주문이 없어요.' : searching ? '일치하는 주문이 없어요.' : '표시할 주문이 없어요.';
+    } catch (error) {
+      if (seq !== orderSeq) return;
+      orderEmpty.hidden = false;
+      orderEmpty.textContent = `주문을 불러오지 못했어요. ${error.message}`;
+    } finally {
+      if (seq === orderSeq) orderList.removeAttribute('aria-busy');
     }
   }
 
@@ -344,6 +449,7 @@ export function mount(root, { api, store }) {
     if (outcome) {
       announce(fileNote, `${file.name} 명단을 적용했어요.${outcome.restored ? ` 처리 완료 ${outcome.restored}건을 이어 받았어요.` : ''}`);
       load();
+      loadOrders();
     }
   });
 
@@ -380,7 +486,7 @@ export function mount(root, { api, store }) {
 
   const off = store.subscribe((state, area) => {
     if (area === 'runtime' || area === 'connection') drawRuntime(state);
-    if (area === 'scanResult') { drawResult(state.scanResult); statusNote.textContent = ''; load(); }
+    if (area === 'scanResult') { beginScan(); drawResult(state.scanResult); statusNote.textContent = ''; load(); }
     if (area === 'scanOutcome') {
       view.recent = [state.scanOutcome, ...(view.recent || [])].slice(0, RECENT_LIMIT);
       drawRecent(view.recent);
@@ -391,7 +497,7 @@ export function mount(root, { api, store }) {
     if (area === 'openTestTools') openTestTools();
     // 재연결이 끝나 빈 메시지가 오면 운영 상태 문구로 돌아간다('재연결 중'이 남지 않게).
     if (area === 'cameraStatus') cameraStatus.textContent = state.cameraStatus.message || cameraText(state);
-    if (area === 'ordersChanged') load();
+    if (area === 'ordersChanged') { load(); loadOrders(); }
   });
   function openTestTools() {
     door.openPane('sound');
@@ -400,8 +506,9 @@ export function mount(root, { api, store }) {
   const testRequest = store.get().openTestTools;
   if (testRequest && Date.now() - testRequest.at < TEST_REQUEST_FRESH_MS) openTestTools();
   drawRuntime(store.get());
-  cleanup = [off, header.destroy, door.destroy, () => { closed = true; socket?.close(); clearTimeout(view.retryTimer); }];
+  cleanup = [off, header.destroy, door.destroy, () => { closed = true; socket?.close(); clearTimeout(view.retryTimer); clearTimeout(orderDebounce); clearTimeout(view.processingTimer); }];
   load();
+  loadOrders();
   soundPanel.load();
 }
 

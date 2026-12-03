@@ -111,6 +111,40 @@ test('티켓 확인 화면이 명단 현황과 중지 상태의 조작을 보여
     } else {
       await expect(badge).toBeHidden();
     }
+    // 현재 행사 주문(시안 D): 처리 결과 아래 목록·검색·필터, 행을 누르면 결과 카드에 그 주문을 보인다
+    const scanOrders = page.locator('.list-workspace .scan-orders');
+    await expect(scanOrders.locator('#scan-orders-title')).toHaveText('현재 행사 주문');
+    const rosterText = await page.locator('#excel-filename').textContent();
+    const rosterTotal = Number((rosterText.match(/주문 (\d+)건/) || [])[1] || 0);
+    await expect(scanOrders.locator('[data-order-total]')).toHaveText(String(rosterTotal));
+    await expect(scanOrders.locator('[data-filter]')).toHaveText(['전체', '미처리', '처리']);
+    const rows = scanOrders.locator('#order-list .order-row');
+    if (rosterTotal > 0) {
+      await expect(rows).toHaveCount(rosterTotal);
+      const first = rows.first();
+      const orderNumber = await first.getAttribute('data-order');
+      const name = await first.locator('.row-name').textContent();
+      await first.click();
+      await expect(first).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('#result .order-name')).toHaveText(name);
+      await expect(page.locator('#result .order-id')).toHaveText(orderNumber);
+      await expect(page.locator('#result-status')).toHaveText(/^(처리|미처리)$/);
+      // 주문번호 검색은 그 주문만 남긴다
+      await scanOrders.locator('input[type=search]').fill(orderNumber);
+      await expect(rows).toHaveCount(1);
+      await scanOrders.locator('input[type=search]').fill('일치하지않는검색어');
+      await expect(scanOrders.locator('#search-empty')).toHaveText('일치하는 주문이 없어요.');
+      await scanOrders.locator('input[type=search]').fill('');
+      await expect(rows).toHaveCount(rosterTotal);
+      // 필터별 건수는 처리·미처리 현황 숫자와 같다
+      const receivedCount = Number(await page.locator('[data-count="received"]').textContent());
+      await scanOrders.locator('[data-filter="received"]').click();
+      await expect(rows).toHaveCount(receivedCount);
+      await scanOrders.locator('[data-filter="all"]').click();
+      await expect(rows).toHaveCount(rosterTotal);
+    } else {
+      await expect(scanOrders.locator('#search-empty')).toHaveText('명단에 주문이 없어요.');
+    }
     await page.screenshot({ path: test.info().outputPath('scan-screen.png') });
     expect(errors).toEqual([]);
   } finally {
