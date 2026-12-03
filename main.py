@@ -861,7 +861,7 @@ class Application:
             return
 
         if not order.is_eligible:
-            # PRD F05: 결제완료가 아닌 주문(입금대기·빈 값 등)은 자동 수령하지 않는다
+            # PRD F05: 결제완료·입금확인이 아닌 주문(입금대기·빈 값 등)은 자동 수령하지 않는다
             self._scan_order_unpaid = True
             self._enter_ready(f"결제 완료가 아닌 주문은 수령 처리할 수 없습니다. (상태: {order.payment_status or '없음'})")
             return

@@ -109,12 +109,14 @@ class ExcelReceiptStateTest(unittest.TestCase):
             ws.append(["ORDER-001", "가", "결제완료", "거래종료"])
             ws.append(["ORDER-002", "나", "입금대기", ""])
             ws.append(["ORDER-003", "다", "", ""])
+            ws.append(["ORDER-004", "라", "입금확인", ""])  # 계좌이체 명단의 결제 완료 표기
             wb.save(file_path)
             wb.close()
             service = ExcelService(str(file_path))
             self.assertTrue(service.find_order("ORDER-001").is_eligible)
             self.assertFalse(service.find_order("ORDER-002").is_eligible)
             self.assertFalse(service.find_order("ORDER-003").is_eligible)
+            self.assertTrue(service.find_order("ORDER-004").is_eligible)
 
     def test_roster_without_progress_status_filters_only_cancelled(self) -> None:
         # 진행상태 열이 없으면 결제 여부를 알 수 없어 취소·환불 표시만 거른다(주문상태 거래중·거래종료는 결제 정보가 아님)

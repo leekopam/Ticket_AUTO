@@ -9,8 +9,8 @@ CANCELLED_STATUS_KEYWORDS = ("취소", "환불")
 NEEDS_CHECK_STATUS = "확인필요"
 # 앱이 주문상태 열에 쓰는 값 — 원본 결제 상태가 아니다(처리 기록 초기화·명단 교체 복원도 같은 기준)
 APP_ORDER_STATUSES = frozenset({"거래종료", NEEDS_CHECK_STATUS})
-# 수령 대상인 원본 진행상태(PRD F05). 이 밖의 값·빈 값은 결제 완료로 보지 않는다.
-PAID_STATUS = "결제완료"
+# 수령 대상인 원본 진행상태(PRD F05). 계좌이체 명단은 결제 완료를 '입금확인'으로 적는다. 이 밖의 값·빈 값은 결제 완료로 보지 않는다.
+PAID_STATUSES = frozenset({"결제완료", "입금확인"})
 
 
 @dataclass
@@ -53,7 +53,7 @@ class Order:
             return False
         if not self.payment_status_known:
             return True
-        return (self.payment_status or "").strip() == PAID_STATUS
+        return (self.payment_status or "").strip() in PAID_STATUSES
 
     @property
     def needs_check(self) -> bool:
@@ -67,5 +67,5 @@ class Order:
 
 
 def active_orders(orders: list[Order] | None) -> list[Order]:
-    """기본 운영 목록·집계 대상 주문 — 결제완료가 아니거나 취소·환불된 주문을 뺀다(PRD F04·F05)."""
+    """기본 운영 목록·집계 대상 주문 — 결제완료·입금확인이 아니거나 취소·환불된 주문을 뺀다(PRD F04·F05)."""
     return [order for order in orders or [] if order.is_eligible]
