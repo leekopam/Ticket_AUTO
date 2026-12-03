@@ -77,8 +77,13 @@ class FakeRuntime:
 
 
 class FakeCameras:
+    def __init__(self) -> None:
+        self.calls = 0
+        self.devices = [CameraDevice(0, "노트북 카메라"), CameraDevice(1, "USB 웹캠")]
+
     def list_cameras(self):
-        return [CameraDevice(0, "노트북 카메라"), CameraDevice(1, "USB 웹캠")]
+        self.calls += 1
+        return list(self.devices)
 
 
 class ScanApiTest(unittest.TestCase):
@@ -100,8 +105,9 @@ class ScanApiTest(unittest.TestCase):
         roster_patch.start()
         self.addCleanup(roster_patch.stop)
         self.recent: list[dict] = []
+        self.cameras = FakeCameras()
         router = create_scan_router(
-            runtime_manager=self.runtime, camera_service=FakeCameras(), settings_store=self.settings_store,
+            runtime_manager=self.runtime, camera_service=self.cameras, settings_store=self.settings_store,
             excel_provider=lambda: ExcelService(str(self.data_path)), last_result=lambda: None,
             recent_outcomes=lambda: self.recent, publish=self.hub.publish,
         )
@@ -117,6 +123,25 @@ class ScanApiTest(unittest.TestCase):
         self.assertEqual([c["name"] for c in data["cameras"]], ["노트북 카메라", "USB 웹캠"])
         self.assertEqual((data["roster"]["received"], data["roster"]["pending"]), (1, 1))
         self.assertEqual(data["runtime"], "IDLE")
+
+    def test_state_reuses_last_camera_list_until_refresh(self) -> None:
+        """화면 재진입마다 카메라를 다시 열어 보지 않는다(상태 조회 지연 방지). 새로고침만 다시 찾는다."""
+        self.client.get("/local/v1/scan", headers=HEADERS)
+        self.cameras.devices.append(CameraDevice(2, "새 카메라"))
+        again = self.client.get("/local/v1/scan", headers=HEADERS).json()
+        self.assertEqual(self.cameras.calls, 1)
+        self.assertEqual(len(again["cameras"]), 2)
+        refreshed = self.client.get("/local/v1/scan/cameras", headers=HEADERS).json()
+        self.assertEqual([c["name"] for c in refreshed["cameras"]][-1], "새 카메라")
+        after = self.client.get("/local/v1/scan", headers=HEADERS).json()
+        self.assertEqual(len(after["cameras"]), 3)
+        self.assertEqual(self.cameras.calls, 2)
+
+    def test_camera_probe_failure_keeps_last_list(self) -> None:
+        self.client.get("/local/v1/scan", headers=HEADERS)
+        self.cameras.list_cameras = mock.Mock(side_effect=OSError("장치 오류"))
+        refreshed = self.client.get("/local/v1/scan/cameras", headers=HEADERS).json()
+        self.assertEqual(len(refreshed["cameras"]), 2)
 
     def test_state_includes_recent_outcomes(self) -> None:
         """화면을 다시 열어도 최근 처리 결과가 보이도록 상태에 함께 준다."""

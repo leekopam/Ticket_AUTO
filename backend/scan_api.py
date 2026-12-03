@@ -70,12 +70,21 @@ def create_scan_router(
     router = APIRouter(prefix=PREFIX)
     control_lock = threading.Lock()  # 시작·중지·카메라 변경이 겹치지 않게
 
-    def cameras() -> list[dict]:
+    # 카메라 찾기는 장치를 실제로 열어 보느라 2~4초 걸린다. 상태 조회(화면 진입마다)는 마지막 목록을 쓰고,
+    # 다시 찾기는 처음 한 번과 '카메라 목록 새로고침'(GET /cameras)에서만 한다. 새로 꽂은 카메라는 새로고침으로 보인다.
+    camera_cache: dict[str, list[dict]] = {}
+
+    def cameras(*, refresh: bool = False) -> list[dict]:
+        cached = camera_cache.get("list")
+        if cached is not None and not refresh:
+            return cached
         try:
-            return [{"index": c.index, "name": c.name} for c in camera_service.list_cameras()]
+            found = [{"index": c.index, "name": c.name} for c in camera_service.list_cameras()]
         except Exception:
             logger.warning("카메라 목록을 읽지 못함", exc_info=True)
-            return []
+            return cached or []
+        camera_cache["list"] = found
+        return found
 
     def focus_state(settings) -> dict:
         try:
@@ -146,7 +155,7 @@ def create_scan_router(
 
     @router.get("/cameras")
     def refresh_cameras() -> dict:
-        return {"cameras": cameras()}
+        return {"cameras": cameras(refresh=True)}
 
     @router.put("/focus")
     def save_focus(body: FocusBody):
