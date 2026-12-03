@@ -506,6 +506,49 @@ class ExcelService:
         return self._update_order_received(order_number, previous_value)
 
     @_synchronized
+    def mark_order_completed(self, order_number: str, timestamp_str: str, status: str) -> bool:
+        """수령 성공 한 건의 기록(수령확인·주문상태·처리시간)을 한 번 읽고 한 번 저장한다.
+
+        세 칸을 따로 저장하면 파일 전체 읽기·저장이 세 번 일어나 명단이 클수록 느리다(3,000행 약 3초).
+        한 번에 저장하므로 일부만 기록되는 중간 상태가 없다. 열 배치는 따로 저장할 때와 같다(처리시간은 마지막 열).
+        """
+        for attempt in range(_WRITE_RETRY_COUNT):
+            workbook = None
+            try:
+                workbook = load_workbook(self._file_path)
+                ws = self._data_sheet(workbook)
+                headers = self._read_headers(ws)
+                if not self._find_col(headers, ("주문번호",)):
+                    return False
+                for header in (RECEIPT_HEADER, ORDER_STATUS_HEADER):
+                    if not self._find_col(headers, (header,)):
+                        ws.cell(row=1, column=ws.max_column + 1, value=header)
+                        headers = self._read_headers(ws)
+                self._ensure_final_processing_time_column(ws)
+                headers = self._read_headers(ws)
+                order_col = self._find_col(headers, ("주문번호",))
+                target_row = self._find_row_by_order(ws, order_col, order_number)
+                if not target_row:
+                    return False
+                value = (timestamp_str or "").strip()
+                for header, cell_value in (
+                    (RECEIPT_HEADER, value),
+                    (ORDER_STATUS_HEADER, (status or "").strip()),
+                    (PROCESSING_TIME_HEADER, value),
+                ):
+                    ws.cell(row=target_row, column=self._find_col(headers, (header,)), value=cell_value)
+                self._save_atomic(workbook)
+                return True
+            except (PermissionError, OSError):
+                if attempt == _WRITE_RETRY_COUNT - 1:
+                    return False
+                time.sleep(_WRITE_RETRY_DELAY_SEC)
+            finally:
+                if workbook is not None:
+                    workbook.close()
+        return False
+
+    @_synchronized
     def mark_order_processing_time(self, order_number: str, timestamp_str: str) -> bool:
         """최종 성공한 주문의 처리시간을 마지막 열에 기록한다."""
         for attempt in range(_WRITE_RETRY_COUNT):

@@ -61,6 +61,11 @@ class _FakeOrderViewModel:
         self.order.received_at = timestamp_str or ""
         return True
 
+    def mark_current_order_completed(self, timestamp_str: str, status: str) -> bool:
+        self.mark_calls += 1
+        self.order.received_at = timestamp_str
+        return True
+
     def rollback_current_order_received(self, previous_value: str) -> bool:
         self.order.received_at = previous_value
         return True

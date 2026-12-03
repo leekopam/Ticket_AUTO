@@ -71,6 +71,15 @@ class OrderViewModel:
         self._current_order.received_at = value
         return True
 
+    def mark_current_order_completed(self, timestamp_str: str, status: str) -> bool:
+        """현재 주문의 수령 성공 기록(수령확인·주문상태·처리시간)을 한 번에 저장한다."""
+        if not self._current_order:
+            return False
+        if not self._excel_service.mark_order_completed(self._current_order.order_number, timestamp_str, status):
+            return False
+        self._current_order.received_at = timestamp_str
+        return True
+
     def rollback_current_order_received(self, previous_value: str) -> bool:
         """현재 주문의 수령 완료 값을 이전 상태로 되돌린다."""
         if not self._current_order:

@@ -384,3 +384,30 @@ class ExcelReceiptStateTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_mark_order_completed_writes_three_cells_in_one_save(tmp_path, monkeypatch):
+    """수령 성공 기록은 한 번 저장하며, 처리시간은 마지막 열·없던 열은 새로 만든다(따로 저장할 때와 같은 배치)."""
+    from openpyxl import Workbook, load_workbook
+    from services.excel_service import ExcelService
+
+    path = tmp_path / "data.xlsx"
+    wb = Workbook()
+    wb.active.append(["주문번호", "주문자명", "처리시간", "진행상태"])
+    wb.active.append(["ORDER-001", "가", "", "결제완료"])
+    wb.active.append(["ORDER-002", "나", "", "결제완료"])
+    wb.save(path)
+    service = ExcelService(str(path))
+    saves = []
+    original = service._save_atomic
+    monkeypatch.setattr(service, "_save_atomic", lambda workbook: saves.append(1) or original(workbook))
+
+    assert service.mark_order_completed("ORDER-002", "2026-12-03 10:00:00", "거래종료")
+
+    assert len(saves) == 1
+    headers = [cell.value for cell in load_workbook(path).active[1]]
+    assert headers[-1] == "처리시간"
+    order = service.find_order("ORDER-002")
+    assert (order.received_at, order.order_status, order.processing_time) == ("2026-12-03 10:00:00", "거래종료", "2026-12-03 10:00:00")
+    assert not service.find_order("ORDER-001").received_at
+    assert not service.mark_order_completed("ORDER-999", "2026-12-03 10:00:00", "거래종료")

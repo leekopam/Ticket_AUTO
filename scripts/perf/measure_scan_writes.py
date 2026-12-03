@@ -1,8 +1,9 @@
 """스캔 1건의 엑셀 저장 시간 측정(0-9 쓰기 통합 판단용).
 
-실행: .venv/Scripts/python.exe scripts/perf/measure_scan_writes.py [--rows 81,1000,3000] [--scans 20]
+실행: .venv/Scripts/python.exe scripts/perf/measure_scan_writes.py [--rows 81,1000,3000] [--scans 20] [--mode merged|split]
 - 운영 명단(data.xlsx)은 건드리지 않고 임시 폴더의 사본에서 잰다.
-- 수령 성공 1건이 거치는 저장 3회(수령확인 → 주문상태 '거래종료' → 처리시간)를 main.py와 같은 순서로 부른다.
+- merged(기본, 현재 main.py): 수령확인·주문상태·처리시간을 한 번에 저장(mark_order_completed).
+- split(2026-12-03 이전): 저장 3회(수령확인 → 주문상태 '거래종료' → 처리시간)를 그 순서로 부른다.
 - 행 수가 실제 명단보다 많으면 기존 행을 복제하고 주문번호 뒤에 번호를 붙여 늘린다.
 - 윗치폼 수령 클릭(브라우저)과 영수증 출력은 로그인·프린터가 필요해 포함하지 않는다.
 결과는 docs/perf/baseline.md에 옮겨 적는다.
@@ -26,6 +27,7 @@ from project_paths import ensure_managed_data_file  # noqa: E402
 from services.excel_service import ExcelService  # noqa: E402
 
 STEPS = ("수령확인", "주문상태", "처리시간")
+MERGED_STEP = "한번저장"
 
 
 def build_copy(source: Path, rows: int, folder: Path) -> Path:
@@ -58,18 +60,22 @@ def pending_orders(service: ExcelService, count: int) -> list[str]:
     return orders[::step][:count]
 
 
-def measure(path: Path, scans: int) -> dict[str, list[float]]:
+def measure(path: Path, scans: int, mode: str = "merged") -> dict[str, list[float]]:
     service = ExcelService(str(path))
-    times: dict[str, list[float]] = {name: [] for name in (*STEPS, "합계")}
+    steps = STEPS if mode == "split" else (MERGED_STEP,)
+    times: dict[str, list[float]] = {name: [] for name in (*steps, "합계")}
     for order_number in pending_orders(service, scans):
         stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        writes = (
-            lambda: service.mark_order_received(order_number, stamp),
-            lambda: service.mark_order_status(order_number, "거래종료"),
-            lambda: service.mark_order_processing_time(order_number, stamp),
-        )
+        if mode == "split":
+            writes = (
+                lambda: service.mark_order_received(order_number, stamp),
+                lambda: service.mark_order_status(order_number, "거래종료"),
+                lambda: service.mark_order_processing_time(order_number, stamp),
+            )
+        else:
+            writes = (lambda: service.mark_order_completed(order_number, stamp, "거래종료"),)
         total = 0.0
-        for name, write in zip(STEPS, writes):
+        for name, write in zip(steps, writes):
             started = time.perf_counter()
             if not write():
                 raise RuntimeError(f"{name} 저장 실패: {order_number}")
@@ -89,14 +95,15 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--rows", default="81,1000,3000", help="쉼표로 구분한 데이터 행 수")
     parser.add_argument("--scans", type=int, default=20)
+    parser.add_argument("--mode", choices=("merged", "split"), default="merged")
     args = parser.parse_args()
     source = ensure_managed_data_file()
     with tempfile.TemporaryDirectory() as folder:
         for rows in (int(value) for value in args.rows.split(",")):
             path = build_copy(source, rows, Path(folder))
-            times = measure(path, args.scans)
+            times = measure(path, args.scans, args.mode)
             size_kb = path.stat().st_size / 1024
-            print(f"[행 {rows} / {size_kb:.0f}KB / 스캔 {len(times['합계'])}건]")
+            print(f"[{args.mode} 행 {rows} / {size_kb:.0f}KB / 스캔 {len(times['합계'])}건]")
             for name, values in times.items():
                 print(f"  {name}: 중앙값 {statistics.median(values):.0f} ms, 95% {p95(values):.0f} ms")
 

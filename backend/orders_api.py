@@ -174,11 +174,7 @@ def create_orders_router(
         try:
             if body.result == "received":
                 now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                saved = excel.mark_order_received(order.order_number, now) and excel.mark_order_status(
-                    order.order_number, RECEIVED_STATUS
-                )
-                if saved:
-                    excel.mark_order_processing_time(order.order_number, now)
+                saved = excel.mark_order_completed(order.order_number, now, RECEIVED_STATUS)
             else:
                 # 앱이 쓴 '확인필요'를 지워 원본 진행상태로 돌린다(처리 기록 초기화와 같은 방식)
                 saved = excel.rollback_order_received(order.order_number, "") and excel.mark_order_status(

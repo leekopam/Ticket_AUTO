@@ -24,6 +24,7 @@ from services.excel_service import ExcelService
 from services.receipt_print_pipeline import print_order_receipt
 from services.receipt_settings_store import ReceiptSettingsStore
 from services.scan_outcome import PHONE_STATE, classify_scan_outcome
+from services.scan_timing import ScanStageTimer
 from services.scan_success_sound_service import ScanSuccessSoundService
 from services.ticket_debug_tools_service import TicketDebugToolsService
 from services.windows_audio_service import WindowsAudioService
@@ -392,7 +393,15 @@ class Application:
         except Exception:
             logger.warning("주문 콜백 처리 실패", exc_info=True)
 
+    def _stage_timer(self) -> ScanStageTimer:
+        # 테스트가 __init__ 없이 만든 객체에서도 동작하도록 처음 쓸 때 만든다
+        timer = self.__dict__.get("_scan_timer")
+        if timer is None:
+            timer = self._scan_timer = ScanStageTimer()
+        return timer
+
     def _begin_scan_tracking(self) -> None:
+        self._stage_timer().start()
         self._last_scan_order = None
         self._scan_was_received = False
         self._scan_web_already_received = False
@@ -417,6 +426,8 @@ class Application:
         """처리가 끝난 뒤 엑셀·런타임 상태로 결과를 정한다(휴대폰 응답과 PC 화면 공용)."""
         order = self._last_scan_order
         latest = self._excel_service.find_order(order.order_number) if order else None
+        timer = self._stage_timer()
+        timer.mark("결과판정")
         outcome = classify_scan_outcome(
             ready=self._state == AppState.READY,
             order_found=order is not None,
@@ -433,6 +444,8 @@ class Application:
             "name": order.name if order else "",
             "message": self._last_status_message,
         }
+        # 처리 지연 원인 확인용: 단계별 소요 시간(개인정보 없음)
+        logger.info("스캔 단계 시간 outcome=%s %s", outcome, timer.summary())
         if self._scan_print_failed:
             # 처리는 됐고 영수증만 실패 — 있을 때만 붙여 기존 결과 형태를 유지한다
             judged["print_failed"] = True
@@ -783,6 +796,7 @@ class Application:
                     logger.warning("QR 브라우저 요청 실패", exc_info=True)
                     self._enter_error("브라우저 요청을 확인하지 못했습니다. 다시 스캔해주세요.")
                 return
+        self._stage_timer().mark("QR확인")
 
         self._process_resolved_qr(normalized_qr_url, browser_result, allow_auth_retry)
 
@@ -841,6 +855,7 @@ class Application:
             parse_result.full_url,
             open_page=False,
         )
+        self._stage_timer().mark("주문조회")
 
         if not order:
             data_path = ensure_managed_data_file()
@@ -939,6 +954,7 @@ class Application:
                             success=False, error_code="RECEIPT_EXCEPTION", error_message=str(exc)
                         )
 
+            self._stage_timer().mark("위치폼")
             if phone_scan and click_result.success and not click_result.verified:
                 click_result = ReceiptClickResult(
                     success=False, error_code="VERIFY_FAILED", error_message="윗치폼 수령 완료를 확인하지 못했습니다."
@@ -976,28 +992,20 @@ class Application:
                 self._enter_error(self._receipt_failure_status_message(click_result))
                 return
 
-        previous_received = order.received_at
         received_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        if not self._order_viewmodel.mark_current_order_received(received_at):
+        # 수령확인·주문상태(거래종료)·처리시간을 한 번에 저장한다(따로 세 번 저장하던 지연 제거, 일부만 기록되는 상태 없음)
+        try:
+            saved = self._order_viewmodel.mark_current_order_completed(received_at, "거래종료")
+        except Exception:
+            logger.warning("수령 기록 저장 중 예외 order=%s", order.order_number, exc_info=True)
+            saved = False
+        if not saved:
             data_path = ensure_managed_data_file()
-            logger.warning("수령확인 저장 실패 order=%s file=%s", order.order_number, data_path)
+            logger.warning("수령 기록 저장 실패 order=%s file=%s", order.order_number, data_path)
             self._mark_scan_uncertain(order.order_number)
             self._enter_error(f"수령확인 저장 실패: 엑셀 파일 권한/잠금을 확인해주세요. (파일: {data_path})")
             return
-
-        try:
-            status_saved = self._excel_service.mark_order_status(order.order_number, "거래종료")
-        except Exception as exc:
-            logger.warning("주문상태 저장 실패 order=%s error=%s", order.order_number, exc)
-            status_saved = False
-        if status_saved is False:
-            rollback_ok = self._order_viewmodel.rollback_current_order_received(previous_received)
-            self._mark_scan_uncertain(order.order_number)
-            if rollback_ok:
-                self._enter_error("주문상태 저장 실패로 수령확인을 원복했습니다.")
-            else:
-                self._enter_error(f"주문상태 저장 및 수령확인 원복 실패 (수동 조치 필요, 주문번호={order.order_number})")
-            return
+        self._stage_timer().mark("엑셀기록")
 
         self._play_scan_success_sound(order, increment_count=True, persist_count=False)
 
@@ -1017,17 +1025,7 @@ class Application:
             logger.warning("영수증 출력 실패 order=%s", order.order_number, exc_info=True)
             print_error = str(exc) or exc.__class__.__name__
             self._scan_print_failed = True
-
-        try:
-            processing_time_writer = getattr(self._excel_service, "mark_order_processing_time", None)
-            processing_time_saved = not callable(processing_time_writer) or processing_time_writer(order.order_number, received_at)
-        except Exception as exc:
-            logger.warning("처리시간 저장 실패 order=%s error=%s", order.order_number, exc)
-            processing_time_saved = False
-        if not processing_time_saved:
-            self._mark_scan_uncertain(order.order_number)
-            self._enter_error("처리시간 저장 실패: 엑셀 파일 권한/잠금을 확인해주세요.")
-            return
+        self._stage_timer().mark("소리·출력")
 
         self._commit_scan_success_count()
         if print_error:

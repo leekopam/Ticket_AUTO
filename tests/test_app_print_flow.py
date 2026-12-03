@@ -86,6 +86,7 @@ class _FakeOrderViewModel:
         self.process_calls = 0
         self.mark_calls = 0
         self.rollback_calls = 0
+        self.completed_calls: list[tuple[str, str]] = []
 
     def load_order(self, order_number: str, url: str, *, open_page: bool = True) -> Order | None:
         self.load_calls += 1
@@ -115,6 +116,14 @@ class _FakeOrderViewModel:
         self.mark_calls += 1
         if self.mark_ok:
             self.order.received_at = timestamp_str or ""
+        return self.mark_ok
+
+    def mark_current_order_completed(self, timestamp_str: str, status: str) -> bool:
+        # 수령확인·주문상태·처리시간 한 번 저장(main.py가 수령 성공 시 부름)
+        self.mark_calls += 1
+        self.completed_calls.append((self.order.order_number, status))
+        if self.mark_ok:
+            self.order.received_at = timestamp_str
         return self.mark_ok
 
     def rollback_current_order_received(self, previous_value: str) -> bool:
@@ -237,8 +246,7 @@ class AppPrintFlowTest(unittest.TestCase):
         print_mock.assert_called_once()
         sound_mock.assert_called_once_with(order, increment_count=True, persist_count=False)
         commit_mock.assert_called_once_with()
-        self.assertEqual(len(app._excel_service.processing_time_calls), 1)
-        self.assertEqual(app._excel_service.processing_time_calls[0][0], "ORDER-001")
+        self.assertEqual(order_vm.completed_calls, [("ORDER-001", "거래종료")])
         self.assertEqual(app._state, app_main.AppState.READY)
 
     def test_qr_scan_auto_print_off_marks_order_but_skips_print_and_rollback(self) -> None:
@@ -293,45 +301,42 @@ class AppPrintFlowTest(unittest.TestCase):
             )
 
         self.assertEqual(order.received_at, "2026-08-17 12:34:56")
-        self.assertEqual(app._excel_service.processing_time_calls, [("ORDER-001", "2026-08-17 12:34:56")])
+        self.assertEqual(order_vm.completed_calls, [("ORDER-001", "거래종료")])
         self.assertEqual(app._state, app_main.AppState.READY)
 
-    def test_local_received_or_status_failure_never_writes_processing_time(self) -> None:
-        for failure_stage in ("received", "status"):
-            with self.subTest(failure_stage=failure_stage):
-                order = Order(order_number="ORDER-001", name="홍길동", phone="010", seat="A-1", goods=[])
-                order_vm = _FakeOrderViewModel(order=order, mark_ok=failure_stage != "received")
-                app = _build_app_with_order_vm(order_vm)
-                app._excel_service = _FakeExcelService(status_ok=failure_stage != "status")
-
-                with patch("main.print_order_receipt"):
-                    app._process_resolved_qr(
-                        "https://witchform.com/qrcode_link.php?a=1",
-                        BrowserResolveResult(ok=True, status_code=302, location="/x"),
-                        allow_auth_retry=False,
-                    )
-
-                self.assertEqual(app._excel_service.processing_time_calls, [])
-                self.assertEqual(app._state, app_main.AppState.ERROR)
-
-    def test_online_success_reports_processing_time_writer_failure(self) -> None:
+    def test_record_save_failure_stops_with_error_and_marks_check(self) -> None:
+        # 수령 기록 한 번 저장이 실패하면 아무 칸도 바뀌지 않고, 확인필요로 남겨 재처리를 막는다
         order = Order(order_number="ORDER-001", name="홍길동", phone="010", seat="A-1", goods=[])
-        order_vm = _FakeOrderViewModel(order=order)
+        order_vm = _FakeOrderViewModel(order=order, mark_ok=False)
         app = _build_app_with_order_vm(order_vm)
-        app._excel_service = _FakeExcelService(processing_time_ok=False)
-        app._receipt_settings = SimpleNamespace(qr_scan_success_sound_path="", qr_scan_auto_print_enabled=False)
-        app._settings_store = SimpleNamespace(load=lambda: app._receipt_settings)
 
-        with patch.object(app, "_commit_scan_success_count") as commit_mock:
+        with patch("main.print_order_receipt") as print_mock:
             app._process_resolved_qr(
                 "https://witchform.com/qrcode_link.php?a=1",
                 BrowserResolveResult(ok=True, status_code=302, location="/x"),
                 allow_auth_retry=False,
             )
 
-        self.assertEqual(len(app._excel_service.processing_time_calls), 1)
-        self.assertEqual(app._excel_service.processing_time_calls[0][0], "ORDER-001")
-        commit_mock.assert_not_called()
+        print_mock.assert_not_called()
+        self.assertEqual(order.received_at, "")
+        self.assertIn(("ORDER-001", "확인필요"), app._excel_service.status_calls)
+        self.assertEqual(app._state, app_main.AppState.ERROR)
+
+    def test_record_save_exception_stops_with_error_and_marks_check(self) -> None:
+        order = Order(order_number="ORDER-001", name="홍길동", phone="010", seat="A-1", goods=[])
+        order_vm = _FakeOrderViewModel(order=order)
+        order_vm.mark_current_order_completed = lambda *_args: (_ for _ in ()).throw(RuntimeError("검증 실패"))
+        app = _build_app_with_order_vm(order_vm)
+
+        with patch("main.print_order_receipt") as print_mock:
+            app._process_resolved_qr(
+                "https://witchform.com/qrcode_link.php?a=1",
+                BrowserResolveResult(ok=True, status_code=302, location="/x"),
+                allow_auth_retry=False,
+            )
+
+        print_mock.assert_not_called()
+        self.assertIn(("ORDER-001", "확인필요"), app._excel_service.status_calls)
         self.assertEqual(app._state, app_main.AppState.ERROR)
 
     def test_print_failure_keeps_receipt_and_reports_reprint(self) -> None:
@@ -350,8 +355,7 @@ class AppPrintFlowTest(unittest.TestCase):
             )
 
         self.assertEqual((order_vm.mark_calls, order_vm.rollback_calls), (1, 0))
-        self.assertEqual(len(app._excel_service.processing_time_calls), 1)
-        self.assertEqual(app._excel_service.status_calls, [("ORDER-001", "거래종료")])
+        self.assertEqual(order_vm.completed_calls, [("ORDER-001", "거래종료")])
         commit_mock.assert_called_once()
         self.assertEqual(app._state, app_main.AppState.READY)
         self.assertTrue(app._scan_print_failed)
@@ -370,7 +374,10 @@ class AppPrintFlowTest(unittest.TestCase):
             excel_service = _TrackingExcelService(str(file_path))
             order = excel_service.find_order("ORDER-001")
             assert order is not None
-            app = _build_app_with_order_vm(_FakeOrderViewModel(order=order))
+            order_vm = _FakeOrderViewModel(order=order)
+            # 실제 파일에 한 번 저장하는 경로를 그대로 쓴다
+            order_vm.mark_current_order_completed = lambda ts, st: excel_service.mark_order_completed("ORDER-001", ts, st)
+            app = _build_app_with_order_vm(order_vm)
             app._excel_service = excel_service
 
             with patch("main.print_order_receipt", side_effect=RuntimeError("printer down")):
@@ -380,8 +387,10 @@ class AppPrintFlowTest(unittest.TestCase):
                     allow_auth_retry=False,
                 )
 
-            self.assertEqual(excel_service.find_order("ORDER-001").order_status, "거래종료")
-            self.assertEqual(len(excel_service.processing_time_calls), 1)
+            saved = excel_service.find_order("ORDER-001")
+            self.assertEqual(saved.order_status, "거래종료")
+            self.assertTrue(saved.received_at)
+            self.assertEqual(saved.processing_time, saved.received_at)
 
     def test_received_order_skips_click_print_and_is_silent_by_default(self) -> None:
         order = Order(
@@ -1021,7 +1030,7 @@ class ReceiptClickRetryTest(unittest.TestCase):
 
             # 출력 실패로 주문상태를 되돌리지 않는다(PRD F20)
             self.assertEqual(app._state, app_main.AppState.READY)
-            self.assertEqual(status_calls, [("ORDER-001", "거래종료")])
+            self.assertEqual(order_vm.completed_calls, [("ORDER-001", "거래종료")])
 
 
 class SessionTimeoutRecoveryTest(unittest.TestCase):
