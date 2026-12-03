@@ -638,7 +638,7 @@ def test_same_qr_scan_from_two_devices_coalesces_to_one_execution(tmp_path: Path
     final_a = wait_terminal(rid_a, token_a)
     final_b = wait_terminal(rid_b, token_b)
     assert final_a["state"] == "succeeded"
-    assert final_b["state"] == "succeeded"
+    assert final_b["state"] == "already_processed"  # 한 대만 '처리', 다른 한 대는 '중복'
     assert final_a["order_id"] == final_b["order_id"] == "AAAA1111_BBBB2222"
     assert calls == [qr_url]
 
@@ -788,4 +788,33 @@ def test_alias_registered_while_primary_finishes_gets_primary_result(tmp_path: P
 
     registry.register = register_after_primary_finishes
     assert registry.register_scan("alias", qr_url, "d2") == "primary"
-    assert registry.get("alias")["state"] == "succeeded"
+    # 원 요청만 '처리'이고 늦게 묶인 요청은 '중복'이다(두 창구 이중 지급 방지)
+    assert registry.get("alias")["state"] == "already_processed"
+
+
+def test_concurrent_same_qr_only_first_device_gets_succeeded(tmp_path: Path):
+    """두 휴대폰이 같은 QR을 동시에 찍으면 한 대만 '처리', 다른 한 대는 '중복'을 받는다."""
+    data = tmp_path / "data.xlsx"
+    _make_orders_xlsx(data)
+    registry = ActionRegistry(ExcelService(str(data)))
+    qr_url = "https://witchform.com/qrcode_link.php?opaque=race"
+    assert registry.register_scan("first", qr_url, "d1") is None
+    assert registry.register_scan("second", qr_url, "d2") == "first"
+    registry.transition("first", "succeeded", {"order_id": "AAAA1111_BBBB2222", "message": "수령 완료", "print_failed": True})
+    assert registry.get("first")["state"] == "succeeded"
+    second = registry.get("second")
+    assert second["state"] == "already_processed"
+    assert second["order_id"] == "AAAA1111_BBBB2222"
+    assert "print_failed" not in second["result"]
+
+
+def test_concurrent_same_qr_shares_unprocessed_outcome(tmp_path: Path):
+    """원 요청이 확인필요로 끝나면 묶인 요청도 같은 확인필요다(처리된 것처럼 보이지 않게)."""
+    data = tmp_path / "data.xlsx"
+    _make_orders_xlsx(data)
+    registry = ActionRegistry(ExcelService(str(data)))
+    qr_url = "https://witchform.com/qrcode_link.php?opaque=race-fail"
+    registry.register_scan("first", qr_url, "d1")
+    registry.register_scan("second", qr_url, "d2")
+    registry.transition("first", "needs_reconciliation", {"message": "PC에서 처리 상태를 확인해주세요."})
+    assert registry.get("second")["state"] == "needs_reconciliation"

@@ -398,7 +398,7 @@ def test_two_phones_same_qr_coalesce_over_real_tls(link_scan):
     final_a = _wait_terminal(port, fingerprint, token_a, rid_a)
     final_b = _wait_terminal(port, fingerprint, token_b, rid_b)
     assert final_a["state"] == "succeeded"
-    assert final_b["state"] == "succeeded"
+    assert final_b["state"] == "already_processed"  # 한 대만 처리, 다른 한 대는 중복
     assert final_a["order_id"] == final_b["order_id"] == "AAAA1111_BBBB2222"
     assert state["calls"] == [qr_url]
 

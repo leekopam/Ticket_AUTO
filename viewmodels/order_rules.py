@@ -69,6 +69,9 @@ def build_ops_index(operations: list[dict[str, str]] | None) -> dict[str, dict[s
     """order_id → 최근 작업 레코드 인덱스를 만든다 (입력은 오래된 순)."""
     index: dict[str, dict[str, str]] = {}
     for record in operations or []:
+        # '중복'(이미 처리된 주문을 다시 찍음)은 처리한 기록이 아니다 — 실제 처리 기기·시각을 덮지 않게 뺀다
+        if record.get("state") == "already_processed":
+            continue
         order_id = ops_record_order_id(record)
         if order_id:
             index[order_id] = record

@@ -221,3 +221,13 @@ class BuildWorkLogViewStateTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OpsIndexDuplicateTest(unittest.TestCase):
+    def test_duplicate_scan_does_not_replace_processing_record(self) -> None:
+        # 다른 기기가 같은 QR을 동시에 찍은 '중복' 기록이 실제 처리 기기를 덮지 않는다
+        ops = [
+            {"order_id": "A1", "state": "succeeded", "device_id": "phone-a"},
+            {"order_id": "A1", "state": "already_processed", "device_id": "phone-b"},
+        ]
+        self.assertEqual(build_ops_index(ops)["A1"]["device_id"], "phone-a")

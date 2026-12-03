@@ -122,6 +122,18 @@ class DatasetTracker:
 # ----------------------------------------------------------------------
 
 
+def _alias_outcome(state: str, result: dict[str, Any] | None) -> tuple[str, dict[str, Any] | None]:
+    """같은 QR을 동시에 찍은 다른 요청의 결과. 수령은 원 요청 하나만 '처리'이고 나머지는 '중복'이다.
+
+    둘 다 '처리'로 보이면 두 창구가 모두 굿즈를 내줄 수 있다. 실패·확인필요는 그대로 공유한다.
+    """
+    if state != "succeeded":
+        return state, result
+    shared = {k: v for k, v in (result or {}).items() if k != "print_failed"}
+    shared["message"] = "다른 기기에서 방금 처리한 주문입니다."
+    return "already_processed", shared
+
+
 class ActionRegistry:
     """작업 요청/결과를 기록하고 request_id 멱등성과 주문별 직렬화를 보장한다."""
 
@@ -222,7 +234,7 @@ class ActionRegistry:
                     finished = primary_record
         if finished is not None:
             # 귀속을 정한 뒤 이 기록이 생기기 전에 원 요청이 끝나 결과 공유를 놓쳤다 — 같은 결과로 바로 종결한다
-            self.transition(request_id, finished["state"], finished.get("result"))
+            self.transition(request_id, *_alias_outcome(finished["state"], finished.get("result")))
         return primary
 
     def _persist_new(self, record: dict[str, Any]) -> None:
@@ -278,7 +290,7 @@ class ActionRegistry:
             updates["device_name"] = name
         self._excel.update_operation(request_id, updates)
         for rid in alias_rids:
-            self.transition(rid, state, result)
+            self.transition(rid, *_alias_outcome(state, result))
         return record
 
     @property
@@ -570,6 +582,9 @@ def create_api_v1_app(
 
         ops_index: dict[str, dict[str, str]] = {}
         for record in excel.list_operations(limit=limit):
+            # '중복' 기록은 처리한 기록이 아니다(viewmodels.order_rules.build_ops_index와 같은 규칙)
+            if record.get("state") == "already_processed":
+                continue
             order_id = _ops_order_id(record)
             if order_id:
                 ops_index[order_id] = record
