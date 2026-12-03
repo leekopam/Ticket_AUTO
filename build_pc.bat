@@ -17,6 +17,8 @@ if not exist node_modules (
     call npm ci
     if errorlevel 1 goto fail
 )
+rem remove installers from earlier versions so step 4 copies only this build's installer
+del /q "dist\Ticket_AUTO-Setup-*.exe" "dist\Ticket_AUTO-Setup-*.exe.blockmap" 2>nul
 call npm run dist
 if errorlevel 1 goto fail
 cd /d "%~dp0"
