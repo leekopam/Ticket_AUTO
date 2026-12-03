@@ -11,6 +11,8 @@ NEEDS_CHECK_STATUS = "확인필요"
 APP_ORDER_STATUSES = frozenset({"거래종료", NEEDS_CHECK_STATUS})
 # 수령 대상인 원본 진행상태(PRD F05). 계좌이체 명단은 결제 완료를 '입금확인'으로 적는다. 이 밖의 값·빈 값은 결제 완료로 보지 않는다.
 PAID_STATUSES = frozenset({"결제완료", "입금확인"})
+# 위치폼에서 수령까지 끝나 닫힌 원본 진행상태 — 결제 완료이면서 이미 처리된 주문으로 본다
+SOURCE_CLOSED_STATUS = "거래종료"
 
 
 @dataclass
@@ -53,7 +55,16 @@ class Order:
             return False
         if not self.payment_status_known:
             return True
-        return (self.payment_status or "").strip() in PAID_STATUSES
+        return self._source_status in PAID_STATUSES or self._is_closed_at_source
+
+    @property
+    def _source_status(self) -> str:
+        return (self.payment_status or "").strip()
+
+    @property
+    def _is_closed_at_source(self) -> bool:
+        """위치폼에서 이미 거래종료된 주문인지(원본 진행상태 기준)."""
+        return self.payment_status_known and self._source_status == SOURCE_CLOSED_STATUS
 
     @property
     def needs_check(self) -> bool:
@@ -62,8 +73,8 @@ class Order:
 
     @property
     def is_received(self) -> bool:
-        """수령 완료 여부를 반환한다."""
-        return bool((self.received_at or "").strip())
+        """수령 완료 여부 — 앱 수령확인이 있거나 위치폼에서 이미 거래종료된 주문."""
+        return bool((self.received_at or "").strip()) or self._is_closed_at_source
 
 
 def active_orders(orders: list[Order] | None) -> list[Order]:

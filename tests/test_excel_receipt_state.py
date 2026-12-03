@@ -118,6 +118,23 @@ class ExcelReceiptStateTest(unittest.TestCase):
             self.assertFalse(service.find_order("ORDER-003").is_eligible)
             self.assertTrue(service.find_order("ORDER-004").is_eligible)
 
+    def test_source_closed_status_counts_as_paid_and_received(self) -> None:
+        # 위치폼 진행상태 거래종료는 수령까지 끝난 주문 — 목록에는 남기고 처리됨으로 본다(재처리 방지)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            file_path = Path(temp_dir) / "data.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.append(["주문번호", "주문자명", "진행상태", "수령확인"])
+            ws.append(["ORDER-001", "가", "거래종료", ""])
+            ws.append(["ORDER-002", "나", "입금확인", ""])
+            wb.save(file_path)
+            wb.close()
+            service = ExcelService(str(file_path))
+            closed = service.find_order("ORDER-001")
+            self.assertTrue(closed.is_eligible)
+            self.assertTrue(closed.is_received)
+            self.assertFalse(service.find_order("ORDER-002").is_received)
+
     def test_roster_without_progress_status_filters_only_cancelled(self) -> None:
         # 진행상태 열이 없으면 결제 여부를 알 수 없어 취소·환불 표시만 거른다(주문상태 거래중·거래종료는 결제 정보가 아님)
         with tempfile.TemporaryDirectory() as temp_dir:
