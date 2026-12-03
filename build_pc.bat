@@ -22,6 +22,12 @@ if errorlevel 1 goto fail
 cd /d "%~dp0"
 if not exist "desktop\dist\win-unpacked\Ticket_AUTO.exe" goto fail
 if not exist "desktop\dist\win-unpacked\resources\backend\ticket_backend.exe" goto fail
+rem pyzbar(libzbar-64.dll) needs the VC++ 2013 runtime. PyInstaller copies MSVCR120.dll only when the build PC has it in System32;
+rem without it, QR decoding fails on field PCs that lack the runtime, while self-check on this PC can still pass via System32.
+if not exist "desktop\dist\win-unpacked\resources\backend\MSVCR120.dll" (
+    echo [FAIL] MSVCR120.dll missing from backend bundle. Install Visual C++ 2013 Redistributable x64 on this build PC and rebuild.
+    goto fail
+)
 rem 3) packaged self-check: QR, camera, Excel, printer, audio, browser, LAN server inside the built backend
 rem self-check writes into a throwaway data dir, never the operator's %APPDATA%\Ticket_AUTO
 set "TICKET_AUTO_DATA_DIR=%~dp0desktop\dist\selfcheck-data"
