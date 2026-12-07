@@ -28,7 +28,7 @@ export function mount(root, { api, store }) {
   const fileNote = el('p', { id: 'file-note', role: 'status' });
 
   // ── 카메라 선택(현장 설정창 '카메라' 탭) ──
-  const cameraSelect = el('select', { className: 'input', id: 'camera', 'aria-describedby': 'camera-preview-note', disabled: true },
+  const cameraSelect = el('select', { className: 'input', id: 'camera', disabled: true },
     el('option', {}, '불러오는 중'));
   const header = createHeader({ title: '티켓 확인', store });
 
@@ -53,8 +53,8 @@ export function mount(root, { api, store }) {
   // ── 카메라 ──
   const cameraStatus = el('span', { className: 'camera-status', id: 'camera-status' }, '대기');
   const canvas = el('canvas', { className: 'camera-canvas', width: 640, height: 360, 'aria-label': '카메라 미리보기' });
-  const previewNote = el('span', { className: 'camera-preview-label', id: 'camera-preview-note', role: 'status' });
-  const cameraFeed = el('div', { className: 'camera-feed' }, canvas, previewNote);
+  // 카메라 이름은 현장 설정창 카메라 탭에서 고른다. 미리보기 위에는 두지 않고 화면을 크게 쓴다(2026-12-08 시안 B)
+  const cameraFeed = el('div', { className: 'camera-feed' }, canvas);
   const recentList = el('ol', { className: 'recent-list', id: 'recent-scans' });
   const recentEmpty = el('p', { className: 'info', id: 'recent-empty' }, '아직 처리한 QR이 없어요.');
   // 처리상태는 처리·중복·미처리 세 가지만 쓴다(PRD F39~F42). 처리되지 못한 결과는 '미처리' + 사유 문구.
@@ -353,7 +353,6 @@ export function mount(root, { api, store }) {
     cameraSelect.disabled = ['STARTING', 'STOPPING'].includes(store.get().runtime?.state);
     cameraSelect.replaceChildren(...(s.cameras.length ? s.cameras : [{ index: s.camera_index, name: '카메라를 찾지 못함' }])
       .map((c) => el('option', { value: String(c.index), selected: c.index === s.camera_index }, c.name)));
-    previewNote.textContent = s.cameras.find((c) => c.index === s.camera_index)?.name || '';
     rosterSummary.textContent = !s.roster.present ? '명단 파일을 선택하세요'
       : s.roster.readable ? `현재 명단 · 주문 ${s.roster.total}건` : '명단 파일을 읽지 못했어요. 다른 프로그램에서 열려 있는지 확인하세요.';
     startButton.disabled = !s.roster.present;

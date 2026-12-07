@@ -38,7 +38,10 @@
 .platform-mobile[data-template=linear][data-view=goods] .metric { align-items:center; text-align:center; gap:8px; }
 .platform-desktop[data-template=linear][data-view=scan] .list-workspace { grid-template-rows:auto auto; align-content:start; }
 .platform-desktop[data-template=linear][data-view=scan] .list-workspace .result-panel { min-height:320px; overflow:visible; align-content:start; }
-.platform-desktop[data-template=linear][data-view=scan] .work-content { grid-template-columns:300px minmax(0,1fr); }
+.platform-desktop[data-template=linear][data-view=scan] .work-content { grid-template-columns:380px minmax(0,1fr); }
+/* QR 미리보기는 열 너비를 꽉 채운 4:3(웹캠 기본 640×480). 다른 비율 카메라도 잘리지 않게 contain(2026-12-08 시안 B) */
+.platform-desktop[data-template=linear][data-view=scan] .camera-feed { aspect-ratio:4/3; min-height:0; padding:0; gap:0; flex:none; }
+.platform-desktop[data-template=linear][data-view=scan] .camera-feed.has-frame .camera-canvas { width:100%; height:100%; object-fit:contain; border-radius:0; }
 .platform-desktop[data-template=linear][data-view=scan] .result-top { justify-content:flex-end; }
 .platform-desktop[data-template=linear][data-view=scan] .purchase-items { grid-column:2; grid-row:2; min-width:0; }
 .purchase-items h3 { margin:0 0 8px; font-size:var(--fs-body); font-weight:600; }
