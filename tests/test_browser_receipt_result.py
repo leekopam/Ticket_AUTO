@@ -929,6 +929,43 @@ class BrowserReceiptResultContractTest(unittest.TestCase):
         self.assertEqual(page.close_calls, 1)
 
 
+class CheckReceiptStateTest(unittest.TestCase):
+    """애매한 실패 뒤 읽기 전용 수령 상태 확인."""
+
+    def _service(self, received: list[bool], action_visible: list[bool]):
+        service = BrowserService.__new__(BrowserService)
+        page = _FakePage()
+        service._current_page = page
+        service._open_page_with_current_context = lambda url, preserve_current_page: True
+        service._page_shows_already_received = lambda: received.pop(0) if received else False
+        service._receipt_action_visible = lambda label="수령 완료 처리": action_visible.pop(0) if action_visible else False
+        service._receipt_page_flags = lambda: "flags"
+        closed: list[int] = []
+        service._close_current_page = lambda: closed.append(1)
+        return service, page, closed
+
+    def test_received_page(self) -> None:
+        service, _page, closed = self._service([False, True], [False])
+        self.assertEqual(service._handle_check_receipt_state("https://witchform.com/w/o/1"), "received")
+        self.assertEqual(closed, [1])
+
+    def test_live_receipt_button_means_pending(self) -> None:
+        service, page, _closed = self._service([False], [True])
+        self.assertEqual(service._handle_check_receipt_state("https://witchform.com/w/o/1"), "pending")
+        self.assertEqual(page.click_calls, [])  # 읽기만 한다
+
+    def test_unreadable_page_is_unknown(self) -> None:
+        service, _page, closed = self._service([], [])
+        with patch.object(BrowserService, "_RECEIPT_VERIFY_TIMEOUT_SEC", 0.05):
+            self.assertEqual(service._handle_check_receipt_state("https://witchform.com/w/o/1"), "unknown")
+        self.assertEqual(closed, [1])
+
+    def test_open_failure_is_unknown(self) -> None:
+        service, _page, _closed = self._service([], [])
+        service._open_page_with_current_context = lambda url, preserve_current_page: (_ for _ in ()).throw(RuntimeError("x"))
+        self.assertEqual(service._handle_check_receipt_state("https://witchform.com/w/o/1"), "unknown")
+
+
 class _FakeActionElement:
     """'수령 완료 처리' 컨트롤 후보 하나를 흉내낸다."""
 
@@ -961,10 +998,12 @@ class _FakeMarkerPage:
         self,
         *,
         action_elements: list | None = None,
+        close_deal_elements: list | None = None,
         body_text: str = "",
         closed: bool = False,
     ) -> None:
         self._action_locator = _FakeMarkerLocator(action_elements)
+        self._close_deal_locator = _FakeMarkerLocator(close_deal_elements)
         self._body_text = body_text
         self._closed = closed
 
@@ -975,6 +1014,8 @@ class _FakeMarkerPage:
         if selector == "body":
             body_text = self._body_text
             return SimpleNamespace(inner_text=lambda timeout=None: body_text)
+        if "거래종료" in selector:
+            return self._close_deal_locator
         return self._action_locator
 
 
@@ -1040,6 +1081,30 @@ class AlreadyReceivedMarkerTest(unittest.TestCase):
         service = self._service_with_page(page)
 
         self.assertFalse(service._page_shows_already_received())
+
+    def test_closed_deal_status_counts_after_two_reads(self) -> None:
+        """수령 뒤 거래종료까지 끝난 주문(상태 '거래종료')은 렌더 오판을 피해 연속 두 번 보일 때 수령으로 인정한다."""
+        page = _FakeMarkerPage(action_elements=[], body_text="수령 완료 처리 일시 2026-12-08 13:10 상태 거래종료")
+        service = self._service_with_page(page)
+        service._closed_deal_seen = False
+
+        self.assertFalse(service._page_shows_already_received())  # 일반 판정은 그대로
+        self.assertTrue(service._page_shows_closed_deal())
+        self.assertFalse(service._poll_receipt_done())
+        self.assertTrue(service._poll_receipt_done())
+
+    def test_closed_deal_ignored_while_receipt_control_exists(self) -> None:
+        """수령 버튼이 숨겨져 있더라도 페이지에 있으면(렌더 중) 거래종료 표기를 인정하지 않는다."""
+        page = _FakeMarkerPage(
+            action_elements=[_FakeActionElement(visible=False, enabled=True)],
+            body_text="상태 거래종료",
+        )
+        self.assertFalse(self._service_with_page(page)._page_shows_closed_deal())
+
+    def test_close_deal_button_text_alone_is_not_closed_deal(self) -> None:
+        """'상태' 칸 없이 버튼 글자 '거래종료'만 있으면 인정하지 않는다."""
+        page = _FakeMarkerPage(action_elements=[], body_text="주문 상세 거래종료")
+        self.assertFalse(self._service_with_page(page)._page_shows_closed_deal())
 
     def test_positive_marker_still_detected(self) -> None:
         """기존 양성 마커는 그대로 인식한다."""

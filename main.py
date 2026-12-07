@@ -79,6 +79,7 @@ StatusListener = Callable[[str, str], None]
 # 그 밖의 코드(클릭·확인 실패, 네트워크, 예외, 처음 보는 코드)는 처리됐을 수 있어 '확인필요'로 남긴다.
 CERTAIN_UNPROCESSED_ERROR_CODES = frozenset({
     "BROWSER_NOT_READY", "NO_ACTIVE_PAGE", "OPEN_PAGE_FAILED", "INVALID_URL", "AUTH_REQUIRED", "REQUEST_OPTION_INVALID",
+    "RECHECK_NOT_RECEIVED",
 })
 
 
@@ -960,6 +961,8 @@ class Application:
                     success=False, error_code="VERIFY_FAILED", error_message="윗치폼 수령 완료를 확인하지 못했습니다."
                 )
 
+            click_result = self._settle_ambiguous_receipt(click_result, parse_result.full_url)
+
             if not click_result.success:
                 # 웹 페이지에서 이미 수령완료 상태인 경우 엑셀에 반영하고 정상 처리
                 if click_result.error_code == "ALREADY_RECEIVED":
@@ -1034,6 +1037,36 @@ class Application:
             self._enter_ready("수령 완료 및 영수증 출력 완료")
         else:
             self._enter_ready("수령 완료 (QR 영수증 자동 출력 꺼짐)")
+
+    def _settle_ambiguous_receipt(self, click_result: ReceiptClickResult, url: str) -> ReceiptClickResult:
+        """클릭·확인이 애매하게 실패하면 위치폼 페이지를 읽기만 해서 실제 상태로 결과를 정한다.
+
+        예전에는 모두 '확인필요'로 남겨 PC에서 손으로 확정해야 했다. 페이지가 수령됨이면 성공으로,
+        첫 버튼조차 못 누른 실패에서 수령 버튼이 그대로면 처리되지 않은 게 확실하니 다시 스캔할 수 있게 한다.
+        그 밖(읽지 못함 등)은 기존대로 확인필요.
+        """
+        is_ambiguous = not click_result.success and click_result.error_code not in (
+            CERTAIN_UNPROCESSED_ERROR_CODES | {"ALREADY_RECEIVED"}
+        )
+        checker = getattr(getattr(self, "_browser_service", None), "check_receipt_state", None)
+        if not is_ambiguous or not callable(checker):
+            return click_result
+        try:
+            state = checker(url)
+        except Exception:
+            logger.warning("수령 상태 재확인 실패", exc_info=True)
+            state = "unknown"
+        self._stage_timer().mark("재확인")
+        logger.info("애매한 수령 결과 재확인 code=%s state=%s", click_result.error_code, state)
+        if state == "received":
+            return ReceiptClickResult(success=True, verified=True)
+        # '처리 안 됨' 확정은 확인 팝업을 아예 못 누른 경우만. 팝업을 누른 뒤라면 서버 반영이 늦어
+        # 버튼이 잠깐 남아 보일 수 있으므로 기존대로 확인필요로 둔다.
+        if state == "pending" and click_result.error_code == "PRIMARY_CLICK_FAIL":
+            return ReceiptClickResult(
+                success=False, error_code="RECHECK_NOT_RECEIVED", error_message="위치폼에서 수령 처리되지 않았습니다."
+            )
+        return click_result
 
     def _recover_missing_order_number(
         self,

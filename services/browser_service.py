@@ -184,6 +184,10 @@ class BrowserService:
             timeout_sec=max(10, timeout_sec),
         )
 
+    def check_receipt_state(self, url: str, timeout_sec: int = 40) -> str:
+        """주문 페이지를 읽기만 해서 수령 상태를 본다: received(수령됨)·pending(수령 버튼이 살아 있음)·unknown."""
+        return self._invoke_rpc({"action": "check_receipt_state", "url": url}, timeout_sec=timeout_sec)
+
     def ensure_authenticated(self, timeout_sec: int = 180) -> bool:
         timeout_sec = max(1, timeout_sec)
         return bool(
@@ -368,6 +372,9 @@ class BrowserService:
             if action == "process_order_receipt":
                 result = self._handle_process_order_receipt(task["url"])
                 finish(result, None)
+                return
+            if action == "check_receipt_state":
+                finish(self._handle_check_receipt_state(task["url"]), None)
                 return
             if action == "ensure_authenticated":
                 result = self._handle_ensure_authenticated(task.get("timeout_sec", 180))
@@ -651,11 +658,13 @@ class BrowserService:
         # 마커가 나타날 때까지 폴링으로 확인한다 (단발 조회 시 오판 방지).
         try:
             deadline = time.monotonic() + self._RECEIPT_VERIFY_TIMEOUT_SEC
+            self._closed_deal_seen = False
             while True:
-                if self._page_shows_already_received():
+                if self._poll_receipt_done():
                     result = ReceiptClickResult(success=True, verified=True)
                     break
                 if time.monotonic() >= deadline:
+                    logger.warning("수령 재확인 실패 페이지 상태 %s", self._receipt_page_flags())
                     result = ReceiptClickResult(
                         success=False,
                         error_code="VERIFY_FAILED",
@@ -674,6 +683,31 @@ class BrowserService:
         finally:
             self._close_current_page()
         return result
+
+    def _handle_check_receipt_state(self, url: str) -> str:
+        """클릭 결과가 애매할 때 쓰는 읽기 전용 확인. 아무것도 누르지 않는다."""
+        try:
+            self._open_page_with_current_context(url, preserve_current_page=False)
+        except Exception:
+            logger.warning("수령 상태 확인용 페이지 열기 실패", exc_info=True)
+            return "unknown"
+        try:
+            deadline = time.monotonic() + self._RECEIPT_VERIFY_TIMEOUT_SEC
+            self._closed_deal_seen = False
+            while True:
+                if self._poll_receipt_done():
+                    return "received"
+                if self._receipt_action_visible():
+                    return "pending"
+                if time.monotonic() >= deadline:
+                    logger.warning("수령 상태 확인 불가 페이지 상태 %s", self._receipt_page_flags())
+                    return "unknown"
+                self._current_page.wait_for_timeout(self._RECEIPT_VERIFY_POLL_MS)
+        except Exception:
+            logger.warning("수령 상태 확인 중 예외", exc_info=True)
+            return "unknown"
+        finally:
+            self._close_current_page()
 
     def _handle_ensure_authenticated(self, timeout_sec: int) -> bool:
         timeout_sec = max(1, timeout_sec)
@@ -1168,19 +1202,19 @@ class BrowserService:
             return "****"
         return f"{text[:2]}***{text[-2:]}"
 
-    def _receipt_action_visible(self) -> bool:
-        """'수령 완료 처리' 액션 컨트롤이 클릭 가능한 상태로 보이는지 확인한다.
+    def _receipt_action_visible(self, label: str = "수령 완료 처리") -> bool:
+        """액션 컨트롤(기본 '수령 완료 처리')이 클릭 가능한 상태로 보이는지 확인한다.
 
-        완료 페이지에도 '수령 완료 처리' 문자열이 잔존할 수 있어(비활성 버튼,
+        완료 페이지에도 같은 문자열이 잔존할 수 있어(비활성 버튼,
         이력 라벨 등) 본문 부분문자열 대신 컨트롤의 실제 상태로 판정한다.
         """
         if not self._current_page or self._current_page.is_closed():
             return False
         try:
             candidates = self._current_page.locator(
-                "button:has-text('수령 완료 처리'), "
-                "a:has-text('수령 완료 처리'), "
-                "[role='button']:has-text('수령 완료 처리')"
+                f"button:has-text('{label}'), "
+                f"a:has-text('{label}'), "
+                f"[role='button']:has-text('{label}')"
             )
             for idx in range(candidates.count()):
                 try:
@@ -1223,6 +1257,47 @@ class BrowserService:
         # 무관하게 미수령 페이지(라벨만 존재)를 오탐하지 않는다.
         residual = normalized.replace("수령완료처리", "")
         return "수령완료" in residual
+
+    def _page_shows_closed_deal(self) -> bool:
+        """수령 뒤 거래종료까지 끝난 주문인지 본다(상태 칸이 '수령완료' 대신 '거래종료').
+
+        휴대폰 스캔은 수령·거래종료를 누른 뒤 다시 열어 확인하는데, 상태가 '거래종료'로 바뀌면
+        '수령완료' 문구가 없어 처리됐는데도 확인필요로 남았다. 버튼 글자 '거래종료'와 헷갈리지 않게
+        상태 칸 표기('상태 거래종료')만 보고, 수령 버튼이 페이지에 하나도 없을 때만 인정한다.
+        """
+        if not self._current_page or self._current_page.is_closed():
+            return False
+        try:
+            body_text = self._current_page.locator("body").inner_text(timeout=2000) or ""
+            receipt_controls = self._current_page.locator(
+                "button:has-text('수령 완료 처리'), a:has-text('수령 완료 처리'), [role='button']:has-text('수령 완료 처리')"
+            ).count()
+        except Exception:
+            return False
+        return receipt_controls == 0 and "상태거래종료" in re.sub(r"\s+", "", body_text)
+
+    def _poll_receipt_done(self) -> bool:
+        """수령됨 표시를 한 번 본다. 거래종료 표시는 렌더 중 오판을 피하려고 연속 두 번 보여야 인정한다."""
+        if self._page_shows_already_received():
+            return True
+        closed_now = self._page_shows_closed_deal()
+        seen_twice = closed_now and getattr(self, "_closed_deal_seen", False)
+        self._closed_deal_seen = closed_now
+        return seen_twice
+
+    def _receipt_page_flags(self) -> str:
+        """확인 실패 원인 추적용 페이지 상태 요약(개인정보 없이 표시 여부만)."""
+        try:
+            body_text = self._current_page.locator("body").inner_text(timeout=2000) or ""
+        except Exception:
+            return "body=unreadable"
+        normalized = re.sub(r"\s+", "", body_text)
+        return (
+            f"len={len(normalized)} 수령버튼={self._receipt_action_visible()} "
+            f"거래종료버튼={self._receipt_action_visible('거래종료')} "
+            f"수령완료={'수령완료' in normalized.replace('수령완료처리', '')} 거래종료={'거래종료' in normalized} "
+            f"상태거래종료={'상태거래종료' in normalized}"
+        )
 
     def _wait_already_received(self, *, attempts: int = 5) -> bool:
         """수령완료 표시가 나타날 때까지 유한 횟수 폴링한다.

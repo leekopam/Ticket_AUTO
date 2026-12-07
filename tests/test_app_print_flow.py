@@ -1007,6 +1007,54 @@ class ReceiptClickRetryTest(unittest.TestCase):
         self.assertEqual(order_vm.complete_calls, 2)
         self.assertEqual(app._state, app_main.AppState.ERROR)
 
+    def _run_with_recheck(self, state: str, code: str = "CONFIRM_CLICK_FAIL"):
+        order = Order(order_number="ORDER-001", name="홍길동", phone="010", seat="A-1", goods=[])
+        failure = ReceiptClickResult(success=False, error_code=code, error_message="확인 팝업 실패")
+        order_vm = _FakeOrderViewModel(order=order, click_result_seq=[failure, failure])
+        app = self._make_app(order_vm)
+        checked: list[str] = []
+        app._browser_service = SimpleNamespace(check_receipt_state=lambda url: checked.append(url) or state)
+        with patch("main.print_order_receipt") as print_mock, patch("main.time") as mock_time:
+            mock_time.sleep = lambda _s: None
+            app._process_resolved_qr(
+                "https://witchform.com/qrcode_link.php?a=1",
+                BrowserResolveResult(ok=True, status_code=302, location="/x"),
+                allow_auth_retry=False,
+            )
+        return app, order_vm, checked, print_mock
+
+    def test_ambiguous_failure_rechecked_as_received_completes_normally(self) -> None:
+        # 확인 팝업을 못 눌렀지만 위치폼은 수령됨 — 확인필요 없이 정상 처리(기록·출력)
+        app, order_vm, checked, print_mock = self._run_with_recheck("received")
+        self.assertEqual(len(checked), 1)
+        self.assertEqual(order_vm.completed_calls, [("ORDER-001", "거래종료")])
+        print_mock.assert_called_once()
+        self.assertNotIn(("ORDER-001", "확인필요"), app._excel_service.status_calls)
+        self.assertEqual(app._state, app_main.AppState.READY)
+
+    def test_pending_after_confirm_click_keeps_needs_check(self) -> None:
+        # 확인 팝업을 누른 뒤에는 서버 반영이 늦을 수 있어 버튼이 보여도 확인필요로 둔다
+        app, order_vm, _checked, _print = self._run_with_recheck("pending", code="CONFIRM_CLICK_FAIL")
+        self.assertEqual(order_vm.completed_calls, [])
+        self.assertIn(("ORDER-001", "확인필요"), app._excel_service.status_calls)
+
+    def test_ambiguous_failure_rechecked_as_pending_allows_rescan(self) -> None:
+        # 첫 버튼조차 못 눌렀고 수령 버튼이 그대로면 처리 안 된 게 확실 — 확인필요로 막지 않고 다시 스캔하게 둔다
+        app, order_vm, _checked, print_mock = self._run_with_recheck("pending", code="PRIMARY_CLICK_FAIL")
+        self.assertEqual(order_vm.completed_calls, [])
+        print_mock.assert_not_called()
+        self.assertNotIn(("ORDER-001", "확인필요"), app._excel_service.status_calls)
+        self.assertEqual(app._state, app_main.AppState.ERROR)
+
+    def test_ambiguous_failure_unknown_after_recheck_keeps_needs_check(self) -> None:
+        app, order_vm, _checked, _print = self._run_with_recheck("unknown")
+        self.assertEqual(order_vm.completed_calls, [])
+        self.assertIn(("ORDER-001", "확인필요"), app._excel_service.status_calls)
+
+    def test_certain_failure_is_not_rechecked(self) -> None:
+        _app, _vm, checked, _print = self._run_with_recheck("received", code="OPEN_PAGE_FAILED")
+        self.assertEqual(checked, [])
+
     def test_print_failure_without_raw_status_source_does_not_write_display_status(self) -> None:
         order = Order(
             order_number="ORDER-001", name="홍길동", phone="010", seat="A-1", goods=[],
