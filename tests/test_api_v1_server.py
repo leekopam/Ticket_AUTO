@@ -818,3 +818,52 @@ def test_concurrent_same_qr_shares_unprocessed_outcome(tmp_path: Path):
     registry.register_scan("second", qr_url, "d2")
     registry.transition("first", "needs_reconciliation", {"message": "PC에서 처리 상태를 확인해주세요."})
     assert registry.get("second")["state"] == "needs_reconciliation"
+
+
+def test_dataset_tracker_keeps_generation_on_transient_read_failure(env, monkeypatch):
+    from services.api_v1_server import DatasetTracker
+
+    tracker = DatasetTracker(env["excel"])
+    generation, _version = tracker.current()
+    env["excel"].mark_order_received("AAAA1111_BBBB2222", "2026-01-01 10:00:00")  # 서명 변경
+
+    def _locked():
+        raise PermissionError("잠김")
+
+    monkeypatch.setattr(env["excel"], "ensure_dataset_id", _locked)
+    assert tracker.current()[0] == generation
+    monkeypatch.undo()
+    assert tracker.current()[0] == generation
+
+
+def test_operation_save_exception_does_not_strand_scan(env, monkeypatch):
+    """작업 이력 저장 검증 실패(RuntimeError)가 나도 같은 QR이 '진행 중'으로 묶이지 않는다."""
+    excel = env["excel"]
+    registry = ActionRegistry(excel)
+
+    def _broken(*_args, **_kwargs):
+        raise RuntimeError("저장 검증 실패")
+
+    monkeypatch.setattr(excel, "append_operation", _broken)
+    monkeypatch.setattr(excel, "update_operation", _broken)
+
+    assert registry.register_scan("req-1", "https://witchform.com/qr?a=1", "phone-1") is None
+    registry.transition("req-1", "succeeded", {"order_id": "AAAA1111_BBBB2222"})
+
+    assert registry.get("req-1")["state"] == "succeeded"
+    assert registry.register_scan("req-2", "https://witchform.com/qr?a=1", "phone-1") is None
+
+
+def test_auto_pause_expires(env, monkeypatch):
+    import services.api_v1_server as api
+
+    token = _pair_device(env)
+    app = env["client"].app
+    app.state.paused = True
+    app.state.paused_until = time.monotonic() - 1  # 자동 일시정지 시간이 지남
+    res = env["client"].post("/v1/actions", json={
+        "request_id": str(uuid.uuid4()), "order_id": "AAAA1111_BBBB2222",
+        "action": "receipt", "dataset_generation": "",
+    }, headers=_auth(token))
+    assert res.json().get("error", {}).get("code") != "PAUSED"
+    assert app.state.paused is False

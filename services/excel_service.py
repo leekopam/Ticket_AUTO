@@ -781,10 +781,16 @@ class ExcelService:
 
     @_synchronized
     def get_meta(self) -> dict[str, str]:
-        """_meta 시트의 key=value 정보를 읽는다. 시트가 없으면 빈 dict."""
-        workbook = None
+        """_meta 시트의 key=value 정보를 읽는다. 시트가 없거나 읽지 못하면 빈 dict."""
         try:
-            workbook = load_workbook(self._file_path, read_only=True, data_only=True)
+            return self._read_meta()
+        except (PermissionError, OSError, RuntimeError):
+            return {}
+
+    def _read_meta(self) -> dict[str, str]:
+        """_meta 시트를 읽는다. 시트가 없으면 빈 dict, 파일을 읽지 못하면 예외를 그대로 올린다."""
+        workbook = load_workbook(self._file_path, read_only=True, data_only=True)
+        try:
             if META_SHEET not in workbook.sheetnames:
                 return {}
             ws = workbook[META_SHEET]
@@ -797,21 +803,22 @@ class ExcelService:
                 if key:
                     result[key] = value
             return result
-        except (PermissionError, OSError, RuntimeError):
-            return {}
         finally:
-            if workbook is not None:
-                workbook.close()
+            workbook.close()
 
     @_synchronized
     def ensure_dataset_id(self) -> str:
-        """운영 파일의 dataset_id를 보장하고 반환한다. 없으면 새로 발급한다."""
-        meta = self.get_meta()
-        dataset_id = meta.get(META_DATASET_ID_KEY, "").strip()
+        """운영 파일의 dataset_id를 보장하고 반환한다. 없으면 새로 발급한다.
+
+        파일을 잠깐 못 읽거나 새 값을 저장하지 못하면 예외를 올린다. 예전에는 그때마다 새 id를 돌려줘
+        휴대폰이 명단이 바뀐 것으로 오인하고 전체를 다시 받았다.
+        """
+        dataset_id = self._read_meta().get(META_DATASET_ID_KEY, "").strip()
         if dataset_id:
             return dataset_id
         dataset_id = uuid.uuid4().hex
-        self._write_meta({META_DATASET_ID_KEY: dataset_id, META_CREATED_AT_KEY: self._now_str()})
+        if not self._write_meta({META_DATASET_ID_KEY: dataset_id, META_CREATED_AT_KEY: self._now_str()}):
+            raise RuntimeError("dataset_id를 저장하지 못했습니다.")
         return dataset_id
 
     @_synchronized

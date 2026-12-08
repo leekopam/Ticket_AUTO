@@ -11,6 +11,7 @@ import json
 import logging
 import threading
 import time
+import uuid
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
@@ -36,6 +37,8 @@ logger = logging.getLogger(__name__)
 SERVER_ID = "ticket-auto-pc"
 MAX_BODY_BYTES = 32 * 1024
 AUTO_PAUSE_FAILURE_STREAK = 5
+# PC에 재개 버튼이 없어 자동 일시정지는 이 시간이 지나면 스스로 풀린다(예전에는 앱 재시작 전까지 계속 거절)
+AUTO_PAUSE_DURATION_SEC = 300
 # 동시 스캔 스레드 상한 — 폰 버그나 탈취 토큰의 폭주가 PC를 마비시키지 않게 한다
 SCAN_IN_FLIGHT_MAX = 4
 
@@ -112,7 +115,15 @@ class DatasetTracker:
         with self._lock:
             signature = self._excel.data_file_signature()
             if signature != self._last_signature or not self._dataset_id:
-                self._dataset_id = self._excel.ensure_dataset_id()
+                try:
+                    self._dataset_id = self._excel.ensure_dataset_id()
+                except Exception:
+                    if not self._dataset_id:
+                        # 명단 미선택 등 처음부터 읽을 수 없음 — 예전처럼 임시 값을 주되 저장하지 않아 다음에 다시 읽는다
+                        return uuid.uuid4().hex, signature
+                    # 일시적 잠금 — 기존 세대를 유지하고 서명은 그대로 둬 다음 요청에서 다시 읽는다
+                    logger.warning("명단 세대 확인 실패, 기존 값 유지", exc_info=True)
+                    return self._dataset_id, self._last_signature
                 self._last_signature = self._excel.data_file_signature()
             return self._dataset_id, self._last_signature
 
@@ -164,9 +175,12 @@ class ActionRegistry:
                 # 서버 크래시 잔류분 — 자동 재실행 대신 확인필요로 전이한다.
                 record["state"] = "needs_reconciliation"
                 record["result"] = {"code": "INTERRUPTED", "message": "서버 재시작으로 중단됨"}
-                self._excel.update_operation(
-                    request_id, {"state": "needs_reconciliation",
-                                 "result_json": json.dumps(record["result"], ensure_ascii=False)}
+                self._save_operation(
+                    request_id,
+                    lambda: self._excel.update_operation(
+                        request_id, {"state": "needs_reconciliation",
+                                     "result_json": json.dumps(record["result"], ensure_ascii=False)}
+                    ),
                 )
             if record["state"] not in TERMINAL_STATES:
                 order_id = record.get("order_id", "")
@@ -237,8 +251,22 @@ class ActionRegistry:
             self.transition(request_id, *_alias_outcome(finished["state"], finished.get("result")))
         return primary
 
+    @staticmethod
+    def _save_operation(request_id: str, write: Callable[[], Any]) -> None:
+        """작업 이력(xlsx) 저장 실패가 메모리 상태 전이를 막지 않게 한다.
+
+        저장 검증·백업 실패(RuntimeError)가 그대로 올라오면 '진행 중' 표시가 남아 같은 QR이 영구히 묶였다.
+        """
+        try:
+            saved = write()
+        except Exception:
+            logger.warning("작업 이력 저장 예외 request_id=%s", request_id, exc_info=True)
+            return
+        if saved is False:
+            logger.warning("작업 이력 저장 실패 request_id=%s", request_id)
+
     def _persist_new(self, record: dict[str, Any]) -> None:
-        self._excel.append_operation(
+        self._save_operation(record["request_id"], lambda: self._excel.append_operation(
             {
                 "request_id": record["request_id"],
                 "order_id": record["order_id"],
@@ -250,7 +278,7 @@ class ActionRegistry:
                 "created_at": record["created_at"],
                 "updated_at": record["updated_at"],
             }
-        )
+        ))
 
     def transition(self, request_id: str, state: str, result: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """상태 전이를 기록하고 종결 시 주문 락을 해제한다."""
@@ -288,7 +316,7 @@ class ActionRegistry:
         name = self._device_name_resolver(record.get("device_id", ""))
         if name:
             updates["device_name"] = name
-        self._excel.update_operation(request_id, updates)
+        self._save_operation(request_id, lambda: self._excel.update_operation(request_id, updates))
         for rid in alias_rids:
             self.transition(rid, *_alias_outcome(state, result))
         return record
@@ -296,6 +324,10 @@ class ActionRegistry:
     @property
     def consecutive_failures(self) -> int:
         return self._consecutive_failures
+
+    def reset_failure_streak(self) -> None:
+        with self._lock:
+            self._consecutive_failures = 0
 
     def in_progress_count(self) -> int:
         with self._lock:
@@ -335,6 +367,16 @@ def create_api_v1_app(
     registry = ActionRegistry(excel, device_name_resolver=_resolve_device_name)
     app = FastAPI(title="Ticket_AUTO LAN API", version="v1", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.paused = False
+    app.state.paused_until = 0.0
+
+    def is_paused() -> bool:
+        """자동 일시정지 시간이 지났으면 풀고 실패 누적도 초기화한다."""
+        if app.state.paused and app.state.paused_until and time.monotonic() >= app.state.paused_until:
+            app.state.paused = False
+            app.state.paused_until = 0.0
+            registry.reset_failure_streak()
+            logger.info("자동 일시정지 해제")
+        return bool(app.state.paused)
 
     @app.exception_handler(FileNotFoundError)
     async def roster_missing(request: Request, exc: FileNotFoundError):
@@ -417,7 +459,7 @@ def create_api_v1_app(
             "server_id": SERVER_ID,
             "dataset_generation": dataset_generation,
             "data_version": data_version,
-            "paused": bool(app.state.paused),
+            "paused": is_paused(),
             "witchform_authenticated": bool(auth_status_provider and auth_status_provider()),
             "in_progress": registry.in_progress_count(),
         }
@@ -667,8 +709,8 @@ def create_api_v1_app(
                     if existing.get("device_id") == device
                     else _error("rejected", "INVALID_REQUEST", "알 수 없는 요청입니다.", status_code=404)
                 )
-            if app.state.paused:
-                return _error("rejected", "PAUSED", "처리가 일시정지 상태입니다. PC에서 재개해주세요.")
+            if is_paused():
+                return _error("rejected", "PAUSED", "연속 실패로 처리가 잠시 멈췄습니다. 잠시 후 다시 시도해주세요.")
             if not scan_slots.acquire(blocking=False):
                 return _error("rejected", "SERVER_BUSY", "처리 중인 스캔이 많습니다. 잠시 후 다시 시도해주세요.", status_code=429)
             try:
@@ -712,8 +754,8 @@ def create_api_v1_app(
                 else _error("rejected", "INVALID_REQUEST", "알 수 없는 요청입니다.", status_code=404)
             )
 
-        if app.state.paused:
-            return _error("rejected", "PAUSED", "처리가 일시정지 상태입니다. PC에서 재개해주세요.")
+        if is_paused():
+            return _error("rejected", "PAUSED", "연속 실패로 처리가 잠시 멈췄습니다. 잠시 후 다시 시도해주세요.")
 
         if body.action != ACTION_RECEIPT:
             return _error("rejected", "INVALID_REQUEST", "지원하지 않는 작업입니다.")
@@ -783,7 +825,10 @@ def create_api_v1_app(
 
         if registry.consecutive_failures >= AUTO_PAUSE_FAILURE_STREAK:
             app.state.paused = True
-            logger.warning("연속 실패 %d건 — 처리를 자동 일시정지합니다.", registry.consecutive_failures)
+            app.state.paused_until = time.monotonic() + AUTO_PAUSE_DURATION_SEC
+            logger.warning(
+                "연속 실패 %d건 — 처리를 %d초 자동 일시정지합니다.", registry.consecutive_failures, AUTO_PAUSE_DURATION_SEC
+            )
 
         return _action_payload(registry.get(request_id) or {})
 

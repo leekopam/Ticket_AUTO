@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import queue
 import tempfile
 import threading
 import time
@@ -24,6 +25,17 @@ class _FakeContext:
             page.events = self.events
         self.clear_cookie_calls: list[str] = []
         self.new_page_calls = 0
+        self.close_handlers: list = []
+
+    def on(self, event: str, handler) -> None:
+        if event == "close":
+            self.close_handlers.append(handler)
+
+    def fire_close(self) -> None:
+        """사용자가 브라우저 창을 닫았을 때의 close 이벤트."""
+        self.closed = True
+        for handler in self.close_handlers:
+            handler(self)
 
     def close(self) -> None:
         self.closed = True
@@ -458,3 +470,76 @@ class BrowserServiceLaunchConfigTest(unittest.TestCase):
         self.assertFalse(stop_thread.is_alive())
         self.assertFalse(worker_thread.is_alive())
         self.assertEqual(error_holder.get("error"), "Unknown task action: unknown_task_for_stop_test")
+
+
+class ClosedContextRecoveryTest(unittest.TestCase):
+    """사용자가 브라우저 창을 닫아도 다음 작업 전에 컨텍스트를 다시 띄운다."""
+
+    def _service_with_contexts(self, contexts: list):
+        service = BrowserService.__new__(BrowserService)
+        service._user_data_dir = "profile"
+        service._headless = False
+        service._is_running = True
+        service._context_closed = False
+        service._context_recovery_failed = False
+        service._current_page = None
+        service._auth_page = None
+        launches = iter(contexts)
+        service._browser_type = SimpleNamespace(launch_persistent_context=lambda **_kw: next(launches))
+        service._context = service._launch_persistent_context()
+        return service
+
+    def test_closed_window_is_relaunched_before_next_task(self) -> None:
+        first, second = _FakeContext(), _FakeContext()
+        service = self._service_with_contexts([first, second])
+
+        first.fire_close()
+        service._ensure_context_alive()
+
+        self.assertIs(service._context, second)
+        self.assertFalse(service._context_closed)
+
+    def test_open_context_is_not_relaunched(self) -> None:
+        first = _FakeContext()
+        service = self._service_with_contexts([first])
+
+        service._ensure_context_alive()
+
+        self.assertIs(service._context, first)
+
+    def test_dispatch_relaunches_before_qr_resolve(self) -> None:
+        first, second = _FakeContext(), _FakeContext()
+        service = self._service_with_contexts([first, second])
+        first.fire_close()
+        seen: list = []
+
+        def _resolve(qr_url: str, timeout_ms: int):
+            seen.append(service._context)
+            return "ok"
+
+        service._handle_resolve_qr_redirect = _resolve
+        response_queue = queue.Queue()
+        service._dispatch_task({"action": "resolve_qr_redirect", "qr_url": "u", "response_queue": response_queue})
+
+        self.assertEqual(response_queue.get_nowait(), {"result": "ok", "error": None})
+        self.assertEqual(seen, [second])
+
+    def test_failed_relaunch_is_retried_on_next_task(self) -> None:
+        first, second = _FakeContext(), _FakeContext()
+        service = self._service_with_contexts([first])
+        first.fire_close()
+
+        def _launch(**_kw):
+            item = next(launch_order)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        launch_order = iter([RuntimeError("launch failed"), second])
+        service._browser_type = SimpleNamespace(launch_persistent_context=_launch)
+
+        with self.assertRaises(RuntimeError):
+            service._ensure_context_alive()
+        service._ensure_context_alive()
+
+        self.assertIs(service._context, second)

@@ -109,6 +109,8 @@ class BrowserService:
         self._context: BrowserContext | None = None
         self._browser_type: Any | None = None
         self._context_recovery_failed = False
+        # 사용자가 브라우저 창을 닫거나 브라우저가 죽으면 Playwright close 이벤트로 True가 된다
+        self._context_closed = False
         self._worker_thread: threading.Thread | None = None
         self._is_running = False
         self._accepting_requests = False
@@ -371,6 +373,7 @@ class BrowserService:
             if action == "quit":
                 finish(True, None)
                 return
+            self._ensure_context_alive()
             if action == "open_page":
                 result = self._handle_open_page(
                     task["url"],
@@ -504,10 +507,29 @@ class BrowserService:
     def _launch_persistent_context(self) -> BrowserContext:
         if self._browser_type is None:
             raise RuntimeError("브라우저 실행기가 준비되지 않았습니다.")
-        return self._browser_type.launch_persistent_context(
+        context = self._browser_type.launch_persistent_context(
             user_data_dir=self._user_data_dir,
             headless=self._headless,
         )
+        self._context_closed = False
+        context.on("close", lambda _context: self._mark_context_closed())
+        return context
+
+    def _mark_context_closed(self) -> None:
+        self._context_closed = True
+
+    def _ensure_context_alive(self) -> None:
+        """창이 닫혀 컨텍스트가 끝났으면 작업 전에 다시 띄운다.
+
+        예전에는 페이지 열기에서만 복구해, 먼저 실행되는 QR 주소 확인이 닫힌 컨텍스트로 계속 실패했다.
+        다시 띄운 뒤 로그인이 풀렸으면 기존 AUTH_REQUIRED 흐름이 재로그인을 안내한다.
+        실패하면 예외를 그대로 올리고 다음 작업에서 다시 시도한다.
+        """
+        if not getattr(self, "_context_closed", False) or not self._is_running:
+            return
+        self._warn("CONTEXT_CLOSED_RELAUNCH")
+        self._replace_closed_context()
+        self._context_recovery_failed = False
 
     @staticmethod
     def _is_closed_context_error(exc: Error) -> bool:

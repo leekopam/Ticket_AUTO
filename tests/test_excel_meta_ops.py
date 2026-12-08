@@ -144,3 +144,17 @@ def test_operations_sheet_backfills_missing_headers(excel: ExcelService, tmp_pat
     ops = excel.list_operations()
     assert ops[-1]["device_name"] == "입구1번"
     assert ops[-1]["state"] == "succeeded"
+
+
+def test_dataset_id_read_failure_does_not_issue_new_id(excel: ExcelService, monkeypatch):
+    """파일을 잠깐 못 읽으면 새 id를 만들지 않고 예외를 올린다(휴대폰 전체 재동기화 방지)."""
+    first = excel.ensure_dataset_id()
+
+    def _locked(*_args, **_kwargs):
+        raise PermissionError("Excel 저장 중")
+
+    monkeypatch.setattr("services.excel_service.load_workbook", _locked)
+    with pytest.raises(PermissionError):
+        excel.ensure_dataset_id()
+    monkeypatch.undo()
+    assert excel.ensure_dataset_id() == first
