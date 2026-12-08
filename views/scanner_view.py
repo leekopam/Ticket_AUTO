@@ -13,7 +13,7 @@ from typing import Callable, Literal
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from pyzbar.pyzbar import decode
+from pyzbar.pyzbar import ZBarSymbol, decode
 
 from services.windows_camera_service import (
     FocusApplyResult,
@@ -887,7 +887,8 @@ class ScannerView:
             return None
 
         try:
-            results = decode(frame)
+            # QR만 찾는다: 전체 바코드 형식 시도는 프레임마다 낭비이고 오인식 경고를 남긴다
+            results = decode(frame, symbols=[ZBarSymbol.QRCODE])
         except Exception:
             return None
 

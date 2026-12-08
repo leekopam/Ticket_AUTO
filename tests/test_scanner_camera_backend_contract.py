@@ -965,7 +965,7 @@ class CameraFlickerContractTest(unittest.TestCase):
         scanner._is_running = True
         scanner.set_auth_ready(True)
 
-        def _decode(frame):
+        def _decode(frame, **_kwargs):
             if float(frame.mean()) < 20.0:
                 return []
             return [SimpleNamespace(data=b"qr://flicker-survivor")]

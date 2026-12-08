@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
+from pyzbar.pyzbar import ZBarSymbol
 
 from views.scanner_view import (
     ScannerView,
@@ -77,7 +78,8 @@ class ScannerLegacyStateContractTest(unittest.TestCase):
             qr_url = ScannerView._decode_qr(frame)
 
         self.assertEqual(qr_url, "https://example.com/qr")
-        decode_mock.assert_called_once_with(frame)
+        decode_mock.assert_called_once()
+        self.assertEqual(decode_mock.call_args.kwargs.get("symbols"), [ZBarSymbol.QRCODE])
 
     def test_decode_qr_returns_none_when_no_results(self) -> None:
         frame = np.full((20, 20, 3), 120, dtype=np.uint8)
