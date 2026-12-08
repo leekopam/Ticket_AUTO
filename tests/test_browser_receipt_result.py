@@ -676,7 +676,34 @@ class BrowserReceiptResultContractTest(unittest.TestCase):
         first = BrowserService._RECEIPT_CONFIRM_SELECTORS[0]
         # 클래스 이름 뒤 해시 없이 '__'까지만 써서 비슷한 이름(statusUpdateBtnCancel 등)은 제외한다
         self.assertEqual(first, "button[class*='modal-alert_statusUpdateBtn__']")
-        self.assertEqual(BrowserService._RECEIPT_CONFIRM_SELECTORS[1:], ("text=확인", "text=수령 완료 처리"))
+        self.assertEqual(BrowserService._RECEIPT_CONFIRM_SELECTORS[1:], ('text="확인"', "text=수령 완료 처리"))
+
+    def test_confirm_text_fallback_matches_whole_text_only(self) -> None:
+        # 따옴표 없는 text=확인은 '입금확인' 같은 부분 일치까지 눌러 거짓 성공을 낼 수 있었다
+        self.assertNotIn("text=확인", BrowserService._RECEIPT_CONFIRM_SELECTORS)
+
+    def test_handle_click_receipt_marks_fallback_confirm_for_recheck(self) -> None:
+        service = self._build_service()
+        service._current_page = _FakePage(
+            click_failures={
+                "button[class*='modal-alert_statusUpdateBtn__']": RuntimeError("not found"),
+                "text=거래종료": RuntimeError("no close deal"),
+            }
+        )
+
+        result = service._handle_click_receipt()
+
+        self.assertTrue(result.success)
+        self.assertTrue(result.confirm_fallback)
+
+    def test_handle_click_receipt_dedicated_confirm_needs_no_recheck(self) -> None:
+        service = self._build_service()
+        service._current_page = _FakePage(click_failures={"text=거래종료": RuntimeError("no close deal")})
+
+        result = service._handle_click_receipt()
+
+        self.assertTrue(result.success)
+        self.assertFalse(result.confirm_fallback)
 
     def test_handle_click_receipt_logs_stage_times_with_matched_confirm_button(self) -> None:
         service = self._build_service()
@@ -707,7 +734,7 @@ class BrowserReceiptResultContractTest(unittest.TestCase):
         service._current_page = _FakePage(
             click_failures={
                 "button[class*='modal-alert_statusUpdateBtn__']": RuntimeError("not found"),
-                "text=확인": RuntimeError("not found"),
+                'text="확인"': RuntimeError("not found"),
             },
             click_sequences={
                 "text=수령 완료 처리": [None, RuntimeError("confirm missing")],

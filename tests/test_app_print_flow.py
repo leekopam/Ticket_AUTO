@@ -1007,9 +1007,9 @@ class ReceiptClickRetryTest(unittest.TestCase):
         self.assertEqual(order_vm.complete_calls, 2)
         self.assertEqual(app._state, app_main.AppState.ERROR)
 
-    def _run_with_recheck(self, state: str, code: str = "CONFIRM_CLICK_FAIL"):
+    def _run_with_recheck(self, state: str, code: str = "CONFIRM_CLICK_FAIL", first_result: ReceiptClickResult | None = None):
         order = Order(order_number="ORDER-001", name="홍길동", phone="010", seat="A-1", goods=[])
-        failure = ReceiptClickResult(success=False, error_code=code, error_message="확인 팝업 실패")
+        failure = first_result or ReceiptClickResult(success=False, error_code=code, error_message="확인 팝업 실패")
         order_vm = _FakeOrderViewModel(order=order, click_result_seq=[failure, failure])
         app = self._make_app(order_vm)
         checked: list[str] = []
@@ -1050,6 +1050,29 @@ class ReceiptClickRetryTest(unittest.TestCase):
         app, order_vm, _checked, _print = self._run_with_recheck("unknown")
         self.assertEqual(order_vm.completed_calls, [])
         self.assertIn(("ORDER-001", "확인필요"), app._excel_service.status_calls)
+
+    def test_fallback_confirm_success_rechecked_as_received_completes(self) -> None:
+        # 확인 팝업을 대체 후보로 눌렀다 — 위치폼이 수령됨일 때만 정상 처리
+        fallback = ReceiptClickResult(success=True, confirm_fallback=True)
+        app, order_vm, checked, print_mock = self._run_with_recheck("received", first_result=fallback)
+        self.assertEqual(len(checked), 1)
+        self.assertEqual(order_vm.completed_calls, [("ORDER-001", "거래종료")])
+        print_mock.assert_called_once()
+
+    def test_fallback_confirm_success_not_received_keeps_needs_check(self) -> None:
+        # 대체 후보가 엉뚱한 요소였다 — 거짓 성공으로 기록하지 않고 확인필요로 둔다
+        fallback = ReceiptClickResult(success=True, confirm_fallback=True)
+        app, order_vm, _checked, print_mock = self._run_with_recheck("pending", first_result=fallback)
+        self.assertEqual(order_vm.completed_calls, [])
+        print_mock.assert_not_called()
+        self.assertIn(("ORDER-001", "확인필요"), app._excel_service.status_calls)
+
+    def test_dedicated_confirm_success_is_not_rechecked(self) -> None:
+        app, order_vm, checked, _print = self._run_with_recheck(
+            "pending", first_result=ReceiptClickResult(success=True)
+        )
+        self.assertEqual(checked, [])
+        self.assertEqual(order_vm.completed_calls, [("ORDER-001", "거래종료")])
 
     def test_certain_failure_is_not_rechecked(self) -> None:
         _app, _vm, checked, _print = self._run_with_recheck("received", code="OPEN_PAGE_FAILED")

@@ -62,6 +62,8 @@ class ReceiptClickResult:
     error_code: str = ""
     error_message: str = ""
     verified: bool = False
+    # 확인 팝업을 1번(전용 버튼)이 아닌 대체 후보로 눌렀다 — 엉뚱한 요소일 수 있어 상태 재확인이 필요하다
+    confirm_fallback: bool = False
 
 
 @dataclass
@@ -82,9 +84,10 @@ class BrowserService:
     _ORDER_PAGE_WAIT_UNTIL = "domcontentloaded"
     # 확인 팝업 버튼: CSS 모듈 해시(__RABK9 등)는 사이트 배포마다 바뀌므로 접두어로 찾는다.
     # 해시가 바뀌면 정확 일치 셀렉터가 매번 3초 헛대기 후 다음 후보로 넘어갔다.
+    # 2번은 따옴표로 글자 전체 일치만 잡는다('입금확인' 같은 부분 일치 방지).
     _RECEIPT_CONFIRM_SELECTORS = (
         "button[class*='modal-alert_statusUpdateBtn__']",
-        "text=확인",
+        'text="확인"',
         "text=수령 완료 처리",
     )
     _AUTH_STORAGE_CLEAR_SCRIPT = "() => { try { localStorage.clear(); sessionStorage.clear(); } catch (e) {} }"
@@ -580,10 +583,12 @@ class BrowserService:
             )
 
         confirm_clicked = False
+        confirm_fallback = False
         for index, selector in enumerate(self._RECEIPT_CONFIRM_SELECTORS):
             try:
                 self._current_page.click(selector, timeout=3000)
                 confirm_clicked = True
+                confirm_fallback = index > 0
                 timer.mark(f"확인팝업{index + 1}번")
                 break
             except Exception:
@@ -635,7 +640,7 @@ class BrowserService:
             print("CLOSE_DEAL_CLICKED")
             timer.mark("거래종료")
             try:
-                self._current_page.click("text=확인", timeout=2000)
+                self._current_page.click('text="확인"', timeout=2000)
                 timer.mark("거래종료확인")
             except Exception:
                 timer.mark("거래종료확인없음")
@@ -644,7 +649,7 @@ class BrowserService:
 
         self._close_current_page()
         self._invoke_receipt_complete_callback()
-        return ReceiptClickResult(success=True)
+        return ReceiptClickResult(success=True, confirm_fallback=confirm_fallback)
 
     def _handle_process_order_receipt(self, url: str) -> ReceiptClickResult:
         """오픈+클릭+재검증을 워커 큐 안에서 원자적으로 실행한다."""

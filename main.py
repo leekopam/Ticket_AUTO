@@ -75,6 +75,10 @@ class AppState(Enum):
 
 StatusListener = Callable[[str, str], None]
 
+# 폰 요청: 큐에서 시작을 기다리는 한도, 시작된 뒤 결과를 기다리는 한도(로그인 대기 180초 포함)
+PHONE_SCAN_QUEUE_WAIT_SEC = 120
+PHONE_SCAN_RUNNING_WAIT_SEC = 240
+
 # 수령 버튼을 누르기 전에 멈춘 실패 — 위치폼이 처리하지 않은 게 확실해 다시 스캔해도 된다.
 # 그 밖의 코드(클릭·확인 실패, 네트워크, 예외, 처음 보는 코드)는 처리됐을 수 있어 '확인필요'로 남긴다.
 CERTAIN_UNPROCESSED_ERROR_CODES = frozenset({
@@ -88,6 +92,22 @@ class _PhoneScan:
     qr_url: str
     done: threading.Event = field(default_factory=threading.Event)
     result: dict[str, str] = field(default_factory=dict)
+    # 대기 초과·중지로 버린 요청을 런타임이 나중에 실행하지 않도록 시작/취소를 한 번만 정한다
+    _claim_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _claim: str = ""
+
+    def try_start(self) -> bool:
+        return self._try_claim("started")
+
+    def try_cancel(self) -> bool:
+        return self._try_claim("cancelled")
+
+    def _try_claim(self, claim: str) -> bool:
+        with self._claim_lock:
+            if self._claim:
+                return False
+            self._claim = claim
+            return True
 
 
 class Application:
@@ -151,9 +171,15 @@ class Application:
             return {"state": "rejected", "message": "PC 티켓 확인과 윗치폼 로그인을 먼저 시작해주세요."}
         request = _PhoneScan(qr_url)
         self._phone_scans.put(request)
-        if not request.done.wait(timeout=120):
-            return {"state": "needs_reconciliation", "message": "처리 결과를 확인하지 못했습니다. PC에서 확인해주세요."}
-        return request.result
+        if request.done.wait(timeout=PHONE_SCAN_QUEUE_WAIT_SEC):
+            return request.result
+        if request.try_cancel():
+            # 아직 시작 전 — 버렸으니 위치폼에 손대지 않은 게 확실하다
+            return {"state": "rejected", "message": "PC 처리가 지연되어 접수를 취소했습니다. 다시 스캔해주세요."}
+        # 이미 처리 중(로그인 대기 등) — 결과가 갈리지 않게 끝날 때까지 더 기다린다
+        if request.done.wait(timeout=PHONE_SCAN_RUNNING_WAIT_SEC):
+            return request.result
+        return {"state": "needs_reconciliation", "message": "처리 결과를 확인하지 못했습니다. PC에서 확인해주세요."}
 
     def set_camera_frame_listener(self, listener: Callable[[str], None] | None) -> None:
         """외부 뷰에서 카메라 프레임을 수신한다."""
@@ -342,6 +368,7 @@ class Application:
             print("RUN_EXIT reason=main_loop_finished")
         finally:
             self._emit_status("STOPPING", "런타임 종료 중")
+            self._reject_pending_phone_scans()
             try:
                 self._scanner_view.release()
             except Exception:
@@ -356,6 +383,24 @@ class Application:
             except Exception:
                 pass
             self._emit_status("STOPPED", "런타임 종료됨")
+
+    def _reject_pending_phone_scans(self) -> None:
+        """중지 시 큐에 남은 폰 요청을 '처리 안 함'으로 바로 끝내 폰과 스캔 슬롯이 기다리지 않게 한다."""
+        while True:
+            try:
+                request = self._phone_scans.get_nowait()
+            except queue.Empty:
+                return
+            if request.try_cancel():
+                request.result = {"state": "rejected", "message": "PC 티켓 확인이 중지되어 처리하지 않았습니다."}
+                request.done.set()
+
+    def _handle_scan_exception(self, source: str) -> None:
+        """스캔 처리 중 예상 못 한 예외 — 런타임을 끝내지 않고 확인필요를 남긴 뒤 다음 스캔을 받는다."""
+        logger.exception("%s QR 처리 실패", source)
+        if self._last_scan_order is not None:
+            self._mark_scan_uncertain(self._last_scan_order.order_number)
+        self._enter_error("처리 중 오류가 발생했습니다. PC에서 주문 상태를 확인해주세요.")
 
     def _wait_for_camera(self, timeout_sec: int = 30) -> bool:
         """카메라 비동기 초기화 완료를 대기한다."""
@@ -715,6 +760,8 @@ class Application:
                 phone_scan = self._phone_scans.get_nowait()
             except queue.Empty:
                 phone_scan = None
+            if phone_scan is not None and not phone_scan.try_start():
+                continue  # 폰 쪽에서 대기 초과로 취소한 요청
             if phone_scan is not None:
                 self._active_phone_scan = phone_scan
                 self._begin_scan_tracking()
@@ -736,9 +783,7 @@ class Application:
                         phone_scan.result["print_failed"] = True
                     self._emit_result(judged)
                 except Exception:
-                    logger.exception("휴대폰 QR 처리 실패")
-                    if self._last_scan_order is not None:
-                        self._mark_scan_uncertain(self._last_scan_order.order_number)
+                    self._handle_scan_exception("휴대폰")
                     phone_scan.result = {"state": "needs_reconciliation", "message": "PC에서 처리 상태를 확인해주세요."}
                 finally:
                     self._active_phone_scan = None
@@ -755,9 +800,12 @@ class Application:
                 continue
 
             self._begin_scan_tracking()
-            self._enter_processing()
-            self._process_qr(qr_url, allow_auth_retry=True)
-            self._emit_result(self._judge_scan_outcome())
+            try:
+                self._enter_processing()
+                self._process_qr(qr_url, allow_auth_retry=True)
+                self._emit_result(self._judge_scan_outcome())
+            except Exception:
+                self._handle_scan_exception("카메라")
 
         # 루프 탈출 원인 기록
         if not self._scanner_view.is_running():
@@ -956,7 +1004,11 @@ class Application:
                         )
 
             self._stage_timer().mark("위치폼")
-            if phone_scan and click_result.success and not click_result.verified:
+            # 폰은 재확인 없는 성공을, PC는 대체 후보로 누른 확인(엉뚱한 요소일 수 있음)을 믿지 않고 아래 재확인에 맡긴다
+            needs_recheck = click_result.success and (
+                click_result.confirm_fallback or (phone_scan and not click_result.verified)
+            )
+            if needs_recheck:
                 click_result = ReceiptClickResult(
                     success=False, error_code="VERIFY_FAILED", error_message="윗치폼 수령 완료를 확인하지 못했습니다."
                 )

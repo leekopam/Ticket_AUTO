@@ -69,6 +69,14 @@ class ScannerLegacyStateContractTest(unittest.TestCase):
 
         self.assertTrue(scanner._can_emit_qr("qr://same"))
 
+    def test_same_qr_held_with_intermittent_misses_is_not_reemitted(self) -> None:
+        # 계속 대고 있는 동안 간헐적으로 못 읽은 프레임이 누적돼 같은 QR이 다시 처리되던 문제
+        scanner = ScannerView()
+        self.assertTrue(scanner._can_emit_qr("qr://same"))
+        for _ in range(scanner._rearm_missing_frames * 3):
+            scanner._record_missing_qr_frame()
+            self.assertFalse(scanner._can_emit_qr("qr://same"))
+
     def test_decode_qr_reads_first_pyzbar_result(self) -> None:
         """원본 프레임에서 decode 한 번으로 디코딩 성공."""
         frame = np.full((20, 20, 3), 120, dtype=np.uint8)

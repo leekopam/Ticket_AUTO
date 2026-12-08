@@ -931,6 +931,8 @@ class ScannerView:
                 self._missing_qr_frames = 0
                 return True
 
+            # 같은 QR이 아직 보인다 — 재처리는 '연속으로' 안 보인 뒤에만 허용한다
+            self._missing_qr_frames = 0
             return False
 
     def _record_missing_qr_frame(self) -> None:
