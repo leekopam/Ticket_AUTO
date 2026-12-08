@@ -77,6 +77,8 @@ class BrowserService:
     _RECEIPT_VERIFY_TIMEOUT_SEC = 10.0
     _RECEIPT_VERIFY_POLL_MS = 400
     _LOGIN_PAGE_WAIT_UNTIL = "domcontentloaded"
+    # 주문 페이지는 광고·이미지까지 기다리는 load 대기 시 15초 초과가 잦아 DOM 준비까지만 기다린다
+    _ORDER_PAGE_WAIT_UNTIL = "domcontentloaded"
     _AUTH_STORAGE_CLEAR_SCRIPT = "() => { try { localStorage.clear(); sessionStorage.clear(); } catch (e) {} }"
 
     def __init__(
@@ -462,7 +464,7 @@ class BrowserService:
             self._close_current_page()
         opened_page = self._context.new_page()
         try:
-            opened_page.goto(url, timeout=15000)
+            opened_page.goto(url, timeout=15000, wait_until=self._ORDER_PAGE_WAIT_UNTIL)
         except Exception:
             try:
                 opened_page.close()

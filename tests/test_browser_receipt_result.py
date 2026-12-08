@@ -38,6 +38,7 @@ class _FakePage:
         self._post_confirm_wait_error = post_confirm_wait_error
         self.click_calls: list[tuple[str, int]] = []
         self.goto_calls: list[tuple[str, int]] = []
+        self.goto_wait_until: list[str] = []
         self.wait_calls: list[int] = []
         self.close_calls = 0
 
@@ -62,8 +63,9 @@ class _FakePage:
         if timeout_ms == BrowserService._RECEIPT_POST_CONFIRM_SETTLE_MS and self._post_confirm_wait_error is not None:
             raise self._post_confirm_wait_error
 
-    def goto(self, url: str, timeout: int) -> None:
+    def goto(self, url: str, timeout: int, wait_until: str = "load") -> None:
         self.goto_calls.append((url, timeout))
+        self.goto_wait_until.append(wait_until)
         if self._goto_error is not None:
             raise self._goto_error
 
@@ -294,6 +296,8 @@ class BrowserReceiptResultContractTest(unittest.TestCase):
         self.assertEqual(previous_page.close_calls, 1)
         self.assertIs(service._current_page, next_page)
         self.assertEqual(next_page.goto_calls, [("https://example.com/orders/2", 15000)])
+        # load 대기는 광고·이미지 때문에 15초 초과가 잦아 DOM 준비까지만 기다린다
+        self.assertEqual(next_page.goto_wait_until, ["domcontentloaded"])
 
     def test_handle_open_page_cleans_up_failed_new_page_and_reraises(self) -> None:
         service = self._build_service()

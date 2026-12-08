@@ -205,7 +205,7 @@ class BrowserServiceLaunchConfigTest(unittest.TestCase):
 
         login_page = context.pages[-1]
         self.assertEqual(context.new_page_calls, 1)
-        self.assertEqual(login_page.goto_calls, [{"url": service.login_url, "timeout": 15000}])
+        self.assertEqual(login_page.goto_calls, [{"url": service.login_url, "timeout": 15000, "wait_until": "domcontentloaded"}])
         self.assertEqual(order_page.close_calls, 0)
         resolve_qr_redirect.assert_not_called()
         click_receipt_button.assert_not_called()
@@ -241,7 +241,7 @@ class BrowserServiceLaunchConfigTest(unittest.TestCase):
             self.assertEqual(len(launch_calls), 2)
             self.assertEqual(
                 replacement_context.pages[-1].goto_calls,
-                [{"url": service.login_url, "timeout": 15000}],
+                [{"url": service.login_url, "timeout": 15000, "wait_until": "domcontentloaded"}],
             )
             service.stop()
 
@@ -271,7 +271,7 @@ class BrowserServiceLaunchConfigTest(unittest.TestCase):
             self.assertEqual(current_page.close_calls, 0)
             self.assertEqual(
                 context.pages[-1].goto_calls,
-                [{"url": service.login_url, "timeout": 15000}],
+                [{"url": service.login_url, "timeout": 15000, "wait_until": "domcontentloaded"}],
             )
             service.stop()
 
