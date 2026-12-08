@@ -671,13 +671,42 @@ class BrowserReceiptResultContractTest(unittest.TestCase):
         self.assertIn("primary click failed", result.error_message)
         self.assertEqual(callback_calls, ["done"])
 
+    def test_confirm_popup_selector_ignores_css_module_hash(self) -> None:
+        # 사이트 배포로 해시(__RABK9)가 바뀌어도 첫 후보에서 바로 찾도록 접두어로만 찾는다
+        first = BrowserService._RECEIPT_CONFIRM_SELECTORS[0]
+        # 클래스 이름 뒤 해시 없이 '__'까지만 써서 비슷한 이름(statusUpdateBtnCancel 등)은 제외한다
+        self.assertEqual(first, "button[class*='modal-alert_statusUpdateBtn__']")
+        self.assertEqual(BrowserService._RECEIPT_CONFIRM_SELECTORS[1:], ("text=확인", "text=수령 완료 처리"))
+
+    def test_handle_click_receipt_logs_stage_times_with_matched_confirm_button(self) -> None:
+        service = self._build_service()
+        service._current_page = _FakePage(click_failures={"text=거래종료": RuntimeError("no close deal")})
+
+        with self.assertLogs("services.browser_service", level="INFO") as logs:
+            result = service._handle_click_receipt()
+
+        self.assertTrue(result.success)
+        line = next(msg for msg in logs.output if "위치폼 수령 세부 시간" in msg)
+        for stage in ("수령버튼=", "확인팝업1번=", "팝업후대기=", "거래종료없음="):
+            self.assertIn(stage, line)
+
+    def test_handle_click_receipt_logs_stage_times_on_failure(self) -> None:
+        service = self._build_service()
+        service._current_page = _FakePage(click_failures={"text=수령 완료 처리": RuntimeError("missing")})
+
+        with patch.object(service, "_wait_already_received", return_value=False),                 self.assertLogs("services.browser_service", level="INFO") as logs:
+            result = service._handle_click_receipt()
+
+        self.assertEqual(result.error_code, "PRIMARY_CLICK_FAIL")
+        self.assertTrue(any("위치폼 수령 세부 시간 총=" in msg for msg in logs.output))
+
     def test_handle_click_receipt_reports_confirm_click_failure(self) -> None:
         service = self._build_service()
         callback_calls: list[str] = []
         service._on_receipt_complete = lambda: callback_calls.append("done")
         service._current_page = _FakePage(
             click_failures={
-                "button.modal-alert_statusUpdateBtn__RABK9": RuntimeError("not found"),
+                "button[class*='modal-alert_statusUpdateBtn__']": RuntimeError("not found"),
                 "text=확인": RuntimeError("not found"),
             },
             click_sequences={

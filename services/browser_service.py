@@ -26,6 +26,7 @@ from playwright.sync_api import (
     sync_playwright,
 )
 from project_paths import resolve_project_path
+from services.scan_timing import ScanStageTimer
 
 
 REDIRECT_STATUS_CODES = {301, 302, 303, 307, 308}
@@ -79,6 +80,13 @@ class BrowserService:
     _LOGIN_PAGE_WAIT_UNTIL = "domcontentloaded"
     # 주문 페이지는 광고·이미지까지 기다리는 load 대기 시 15초 초과가 잦아 DOM 준비까지만 기다린다
     _ORDER_PAGE_WAIT_UNTIL = "domcontentloaded"
+    # 확인 팝업 버튼: CSS 모듈 해시(__RABK9 등)는 사이트 배포마다 바뀌므로 접두어로 찾는다.
+    # 해시가 바뀌면 정확 일치 셀렉터가 매번 3초 헛대기 후 다음 후보로 넘어갔다.
+    _RECEIPT_CONFIRM_SELECTORS = (
+        "button[class*='modal-alert_statusUpdateBtn__']",
+        "text=확인",
+        "text=수령 완료 처리",
+    )
     _AUTH_STORAGE_CLEAR_SCRIPT = "() => { try { localStorage.clear(); sessionStorage.clear(); } catch (e) {} }"
 
     def __init__(
@@ -463,8 +471,10 @@ class BrowserService:
         if not preserve_current_page:
             self._close_current_page()
         opened_page = self._context.new_page()
+        started = time.perf_counter()
         try:
             opened_page.goto(url, timeout=15000, wait_until=self._ORDER_PAGE_WAIT_UNTIL)
+            logger.info("위치폼 페이지 열기 %dms", round((time.perf_counter() - started) * 1000))
         except Exception:
             try:
                 opened_page.close()
@@ -501,6 +511,15 @@ class BrowserService:
         return "context or browser has been closed" in str(exc).lower()
 
     def _handle_click_receipt(self) -> ReceiptClickResult:
+        """수령 버튼·확인 팝업·거래종료를 누르고 단계별 시간을 로그로 남긴다(지연 위치 확인용)."""
+        timer = ScanStageTimer()
+        timer.start()
+        try:
+            return self._click_receipt_steps(timer)
+        finally:
+            logger.info("위치폼 수령 세부 시간 %s", timer.summary())
+
+    def _click_receipt_steps(self, timer: ScanStageTimer) -> ReceiptClickResult:
         if not self._current_page or self._current_page.is_closed():
             message = "수령 완료 버튼을 누를 활성 주문 페이지가 없습니다."
             print(message)
@@ -513,6 +532,7 @@ class BrowserService:
 
         try:
             self._current_page.click("text=수령 완료 처리", timeout=5000)
+            timer.mark("수령버튼")
         except Exception as exc:
             # 클릭이 디스패치된 뒤 요소 분리로 예외가 날 수 있어 짧게 재확인한다.
             if self._wait_already_received():
@@ -560,14 +580,11 @@ class BrowserService:
             )
 
         confirm_clicked = False
-        for selector in (
-            "button.modal-alert_statusUpdateBtn__RABK9",
-            "text=확인",
-            "text=수령 완료 처리",
-        ):
+        for index, selector in enumerate(self._RECEIPT_CONFIRM_SELECTORS):
             try:
                 self._current_page.click(selector, timeout=3000)
                 confirm_clicked = True
+                timer.mark(f"확인팝업{index + 1}번")
                 break
             except Exception:
                 continue
@@ -593,6 +610,7 @@ class BrowserService:
 
         try:
             self._current_page.wait_for_timeout(self._RECEIPT_POST_CONFIRM_SETTLE_MS)
+            timer.mark("팝업후대기")
         except Exception as exc:
             if self._page_shows_already_received():
                 print("RECEIPT_ALREADY_RECEIVED_ON_POST_CONFIRM_WAIT")
@@ -615,12 +633,14 @@ class BrowserService:
         try:
             self._current_page.click("text=거래종료", timeout=2000)
             print("CLOSE_DEAL_CLICKED")
+            timer.mark("거래종료")
             try:
                 self._current_page.click("text=확인", timeout=2000)
+                timer.mark("거래종료확인")
             except Exception:
-                pass
+                timer.mark("거래종료확인없음")
         except Exception:
-            pass
+            timer.mark("거래종료없음")
 
         self._close_current_page()
         self._invoke_receipt_complete_callback()
