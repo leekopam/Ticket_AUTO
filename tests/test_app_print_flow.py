@@ -547,6 +547,27 @@ class AppPrintFlowTest(unittest.TestCase):
         self.assertEqual(app._state, app_main.AppState.READY)
         self.assertIn("이미 수령완료", app._scanner_view.status_message)
 
+    def test_already_received_record_save_failure_reports_error_without_needs_check(self) -> None:
+        # 위치폼은 이미 수령됨 — 엑셀 기록만 실패하면 확인필요 없이 오류로 알리고 다시 스캔해 기록하게 한다
+        order = Order(order_number="ORDER-001", name="홍길동", phone="010", seat="A-1", goods=[])
+        order_vm = _FakeOrderViewModel(
+            order=order,
+            click_result=ReceiptClickResult(success=False, error_code="ALREADY_RECEIVED"),
+            mark_ok=False,
+        )
+        app = _build_app_with_order_vm(order_vm)
+
+        with patch.object(app, "_play_scan_success_sound"), patch("main.print_order_receipt"):
+            app._process_resolved_qr(
+                "https://witchform.com/qrcode_link.php?a=1",
+                BrowserResolveResult(ok=True, status_code=302, location="/x"),
+                allow_auth_retry=False,
+            )
+
+        self.assertEqual(app._state, app_main.AppState.ERROR)
+        self.assertNotIn(("ORDER-001", "확인필요"), app._excel_service.status_calls)
+        self.assertIn("엑셀 기록에 실패", app._scanner_view.status_message)
+
     def test_open_current_order_page_failure_reports_error_without_receipt_side_effects(self) -> None:
         order = Order(order_number="ORDER-001", name="홍길동", phone="010", seat="A-1", goods=[])
         order_vm = _FakeOrderViewModel(order=order, open_ok=False)

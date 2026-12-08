@@ -80,3 +80,11 @@ class Order:
 def active_orders(orders: list[Order] | None) -> list[Order]:
     """기본 운영 목록·집계 대상 주문 — 결제완료·입금확인이 아니거나 취소·환불된 주문을 뺀다(PRD F04·F05)."""
     return [order for order in orders or [] if order.is_eligible]
+
+
+def mask_order_number(value: object) -> str:
+    """로그용 주문번호. 끝 4자리와 길이만 남긴다(같은 주문 추적·잘린 번호 판별은 가능, 원문 노출 없음)."""
+    text = str(value or "").strip()
+    if not text:
+        return "-"
+    return f"***{text[-4:]}({len(text)})"

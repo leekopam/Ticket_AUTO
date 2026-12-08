@@ -46,9 +46,22 @@ OPERATION_HEADERS = (
 )
 META_DATASET_ID_KEY = "dataset_id"
 META_CREATED_AT_KEY = "created_at"
-_WRITE_RETRY_COUNT = 3
-_WRITE_RETRY_DELAY_SEC = 0.2
+# 백신·검색 인덱서·OneDrive가 새 파일을 잠깐 잡는 시간을 넘기도록 약 2.5초까지 재시도한다(예전 0.4초)
+_WRITE_RETRY_COUNT = 6
+_WRITE_RETRY_DELAY_SEC = 0.5
 _WORKBOOK_WRITE_LOCK = threading.RLock()  # ponytail: 전역 직렬화; 파일별 동시 쓰기가 필요해지면 경로별 락으로 교체
+# 주문번호 비교에서 무시할 문자: 공백류(NBSP·폭 없는 공백 포함)와 구분자(-, _)
+_ORDER_KEY_IGNORED_RE = re.compile(r"[\s\u00a0\u200b\u200c\u200d\ufeff_-]+")
+
+
+def order_key(value: object) -> str:
+    """주문번호 비교용 키. 공연마다 다른 표기(대소문자·공백·하이픈/언더바·숫자 셀의 앞자리 0)를 같게 본다."""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    key = _ORDER_KEY_IGNORED_RE.sub("", str(value)).upper()
+    if key.isdigit():
+        return key.lstrip("0") or "0"
+    return key
 
 
 @dataclass(frozen=True)
@@ -218,9 +231,11 @@ class ExcelService:
         columns = _OrderColumns.from_headers(snapshot.headers, self)
         if not columns.order:
             return None
-        target = order_number.upper()
+        target = order_key(order_number)
+        if not target:
+            return None
         for row in snapshot.rows:
-            if columns.text(row, columns.order).upper() == target:
+            if order_key(self._cell(row, columns.order)) == target:
                 return replace(columns.order_from_row(row), order_number=order_number)
         return None
 
@@ -681,9 +696,11 @@ class ExcelService:
 
     @staticmethod
     def _find_row_by_order(ws, order_col: int, order_number: str) -> int | None:
+        target = order_key(order_number)
+        if not target:
+            return None
         for row_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
-            current_order = ExcelService._cell(row, order_col)
-            if str(current_order).strip().upper() == order_number.upper():
+            if order_key(ExcelService._cell(row, order_col)) == target:
                 return row_idx
         return None
 
@@ -774,7 +791,15 @@ class ExcelService:
             except OSError:
                 raise RuntimeError("백업 파일을 생성하지 못했습니다.")
 
-        os.replace(tmp_path, target)
+        try:
+            os.replace(tmp_path, target)
+        except OSError:
+            # 잠금으로 교체 실패 — 임시 파일을 남기지 않고 호출부 재시도에 맡긴다
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            raise
         with self._snapshot_lock:
             # 수정 시각 해상도와 무관하게 저장 직후 조회는 항상 다시 읽는다.
             self._snapshot = None

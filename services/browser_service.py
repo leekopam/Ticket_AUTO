@@ -489,7 +489,7 @@ class BrowserService:
             raise
         if not preserve_current_page:
             self._current_page = opened_page
-        print(f"PAGE_OPEN {url}")
+        print("PAGE_OPEN")
         return True
 
     def _replace_closed_context(self) -> None:

@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from backend.events import EventHub
 from backend.local_api import API_PREFIX, error_response
-from models.order_model import Order
+from models.order_model import Order, mask_order_number
 from models.receipt_settings_model import ReceiptSettings
 from project_paths import ensure_managed_data_file
 from services.device_presence import operator_label
@@ -143,7 +143,7 @@ def create_orders_router(
         try:
             images = render_receipt_preview_base64(order, settings_provider())
         except Exception as exc:
-            logger.warning("영수증 미리보기 실패 order=%s", order_number, exc_info=True)
+            logger.warning("영수증 미리보기 실패 order=%s", mask_order_number(order_number), exc_info=True)
             return error_response("PREVIEW_FAILED", f"영수증 미리보기를 만들지 못했어요. {exc}", 409)
         return {"images": [{"label": label, "png_base64": data} for label, data in images]}
 
@@ -157,7 +157,7 @@ def create_orders_router(
         try:
             copies = print_order_receipt(order, settings_provider())
         except Exception as exc:
-            logger.error("영수증 재출력 실패 order=%s", order_number, exc_info=True)
+            logger.error("영수증 재출력 실패 order=%s", mask_order_number(order_number), exc_info=True)
             return error_response("PRINT_FAILED", f"영수증 출력에 실패했어요. 프린터 연결을 확인하세요. {exc}", 409)
         finally:
             print_lock.release()
@@ -181,13 +181,13 @@ def create_orders_router(
                     order.order_number, ""
                 )
         except Exception:
-            logger.warning("확인 필요 확정 실패 order=%s", order_number, exc_info=True)
+            logger.warning("확인 필요 확정 실패 order=%s", mask_order_number(order_number), exc_info=True)
             saved = False
         if not saved:
             return error_response(
                 "RESOLVE_FAILED", "명단 파일에 저장하지 못했어요. 다른 프로그램에서 열려 있는지 확인하세요.", 409
             )
-        logger.info("확인 필요 확정 order=%s result=%s", order.order_number, body.result)
+        logger.info("확인 필요 확정 order=%s result=%s", mask_order_number(order.order_number), body.result)
         hub.publish(ORDERS_CHANGED, {})
         return {"ok": True}
 

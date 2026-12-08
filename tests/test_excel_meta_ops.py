@@ -158,3 +158,49 @@ def test_dataset_id_read_failure_does_not_issue_new_id(excel: ExcelService, monk
         excel.ensure_dataset_id()
     monkeypatch.undo()
     assert excel.ensure_dataset_id() == first
+
+
+@pytest.mark.parametrize("scanned", [
+    "aaaa1111_bbbb2222", " AAAA1111-BBBB2222 ", "AAAA1111 BBBB2222", "AAAA1111​_BBBB2222",
+])
+def test_find_order_ignores_case_spacing_and_separators(excel: ExcelService, scanned: str):
+    order = excel.find_order(scanned)
+    assert order is not None and order.name == "홍길동"
+
+
+def test_find_order_matches_numeric_cell_with_leading_zero(tmp_path: Path):
+    data = tmp_path / "numeric.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["주문번호", "주문자명", "주문자연락처", "좌석번호", "주문상태", "[상품1]티켓"])
+    ws.append([123, "박숫자", "010", "B-1", "결제완료", 1])
+    wb.save(data)
+    excel = ExcelService(str(data))
+
+    assert excel.find_order("00123") is not None
+    assert excel.mark_order_received("00123", "2026-01-01 10:00:00")
+    assert excel.find_order("123").received_at == "2026-01-01 10:00:00"
+
+
+def test_order_key_keeps_distinct_orders_distinct():
+    from services.excel_service import order_key
+
+    assert order_key("AAAA1111_BBBB2222") != order_key("AAAA1111_BBBB2223")
+    assert order_key("") == ""
+
+
+def test_atomic_save_removes_temp_file_when_replace_is_locked(excel: ExcelService, tmp_path: Path, monkeypatch):
+    def _locked(*_args, **_kwargs):
+        raise PermissionError("백신이 파일을 잡고 있음")
+
+    monkeypatch.setattr("services.excel_service.os.replace", _locked)
+    monkeypatch.setattr("services.excel_service.time.sleep", lambda _s: None)
+    assert excel.mark_order_received("AAAA1111_BBBB2222", "2026-01-01 10:00:00") is False
+    assert not (tmp_path / "data.xlsx.tmp.xlsx").exists()
+
+
+def test_mask_order_number_hides_most_digits():
+    from models.order_model import mask_order_number
+
+    assert mask_order_number("AAAA1111_BBBB2222") == "***2222(17)"
+    assert mask_order_number("") == "-"

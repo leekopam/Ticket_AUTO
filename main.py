@@ -14,7 +14,7 @@ from typing import Callable
 from urllib.parse import urlparse
 
 
-from models.order_model import NEEDS_CHECK_STATUS, Order
+from models.order_model import NEEDS_CHECK_STATUS, Order, mask_order_number
 from models.receipt_settings_model import ReceiptSettings
 from models.ticket_debug_settings_model import TicketDebugSettings
 from project_paths import ensure_managed_data_file, resolve_project_path
@@ -463,10 +463,10 @@ class Application:
         try:
             saved = self._excel_service.mark_order_status(order_number, NEEDS_CHECK_STATUS)
         except Exception:
-            logger.warning("확인필요 표시 저장 중 예외 order=%s", order_number, exc_info=True)
+            logger.warning("확인필요 표시 저장 중 예외 order=%s", mask_order_number(order_number), exc_info=True)
             return
         if saved is False:
-            logger.warning("확인필요 표시 저장 실패 order=%s", order_number)
+            logger.warning("확인필요 표시 저장 실패 order=%s", mask_order_number(order_number))
 
     def _judge_scan_outcome(self) -> dict[str, str]:
         """처리가 끝난 뒤 엑셀·런타임 상태로 결과를 정한다(휴대폰 응답과 PC 화면 공용)."""
@@ -612,7 +612,7 @@ class Application:
                 persist_count=persist_count,
             )
         except Exception as exc:
-            print(f"SOUND_PLAY_FAIL order={'' if order is None else order.order_number} error={exc}")
+            print(f"SOUND_PLAY_FAIL order={mask_order_number(None if order is None else order.order_number)} error={exc}")
             return None
 
     def _commit_scan_success_count(self) -> None:
@@ -771,7 +771,7 @@ class Application:
                     judged = self._judge_scan_outcome()
                     logger.info(
                         "휴대폰 스캔 결과 order=%s outcome=%s was_received=%s",
-                        judged["order_id"], judged["outcome"], self._scan_was_received,
+                        mask_order_number(judged["order_id"]), judged["outcome"], self._scan_was_received,
                     )
                     phone_scan.result = {
                         "state": PHONE_STATE[judged["outcome"]],
@@ -908,7 +908,7 @@ class Application:
 
         if not order:
             data_path = ensure_managed_data_file()
-            logger.warning("주문번호 조회 실패 order=%s file=%s", parse_result.order_number, data_path)
+            logger.warning("주문번호 조회 실패 order=%s file=%s", mask_order_number(parse_result.order_number), data_path)
             self._scan_order_missing = parse_result.order_number or "주문번호 없음"
             self._enter_error(f"주문번호를 찾을 수 없습니다: {parse_result.order_number}")
             return
@@ -916,7 +916,7 @@ class Application:
         # 결함 4(같은 주문 재스캔이 드물게 '처리'로 나옴) 재발 시 원인 추적용: 스캔 시점에 읽은 주문 상태
         logger.info(
             "스캔 주문 조회 order=%s received=%s status=%s",
-            order.order_number, order.is_received, order.order_status,
+            mask_order_number(order.order_number), order.is_received, order.order_status,
         )
 
         if order.is_cancelled:
@@ -1020,7 +1020,16 @@ class Application:
                 if click_result.error_code == "ALREADY_RECEIVED":
                     self._scan_web_already_received = True
                     received_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                    self._order_viewmodel.mark_current_order_received(received_at)
+                    # 위치폼 상태는 수령됨으로 확실하다 — 기록만 실패하면 확인필요 없이 다시 스캔해 기록하게 한다
+                    try:
+                        saved = self._order_viewmodel.mark_current_order_received(received_at)
+                    except Exception:
+                        logger.warning("이미 수령된 주문 기록 저장 중 예외", exc_info=True)
+                        saved = False
+                    if not saved:
+                        logger.warning("이미 수령된 주문 기록 저장 실패 file=%s", ensure_managed_data_file())
+                        self._enter_error("위치폼은 수령완료 상태지만 엑셀 기록에 실패했습니다. 다시 스캔해주세요.")
+                        return
                     debug_settings = self._load_ticket_debug_settings()
                     count_as_processed = self._should_count_scan_success_as_processed(debug_settings)
                     play_duplicate_sound = self._should_play_duplicate_received_sound(debug_settings)
@@ -1052,11 +1061,11 @@ class Application:
         try:
             saved = self._order_viewmodel.mark_current_order_completed(received_at, "거래종료")
         except Exception:
-            logger.warning("수령 기록 저장 중 예외 order=%s", order.order_number, exc_info=True)
+            logger.warning("수령 기록 저장 중 예외 order=%s", mask_order_number(order.order_number), exc_info=True)
             saved = False
         if not saved:
             data_path = ensure_managed_data_file()
-            logger.warning("수령 기록 저장 실패 order=%s file=%s", order.order_number, data_path)
+            logger.warning("수령 기록 저장 실패 order=%s file=%s", mask_order_number(order.order_number), data_path)
             self._mark_scan_uncertain(order.order_number)
             self._enter_error(f"수령확인 저장 실패: 엑셀 파일 권한/잠금을 확인해주세요. (파일: {data_path})")
             return
@@ -1077,7 +1086,7 @@ class Application:
                 print_order_receipt(order, self._receipt_settings)
         except Exception as exc:
             # PRD F20: 위치폼 수령·기록 저장이 끝났으면 출력만 실패해도 수령 상태·집계를 유지한다(재출력은 주문 검색에서)
-            logger.warning("영수증 출력 실패 order=%s", order.order_number, exc_info=True)
+            logger.warning("영수증 출력 실패 order=%s", mask_order_number(order.order_number), exc_info=True)
             print_error = str(exc) or exc.__class__.__name__
             self._scan_print_failed = True
         self._stage_timer().mark("소리·출력")
@@ -1131,7 +1140,7 @@ class Application:
         try:
             discovery = self._discover_page_order_context(detail_url)
         except Exception as exc:
-            print(f"ORDER_DISCOVERY_FAIL url={detail_url} error={exc}")
+            print(f"ORDER_DISCOVERY_FAIL error={exc}")
             return None
 
         order_number = discovery["order_number"]
@@ -1141,7 +1150,7 @@ class Application:
                 discovery["buyer_phone"],
             )
             if recovered_order is None:
-                print(f"ORDER_DISCOVERY_MISS url={detail_url}")
+                print("ORDER_DISCOVERY_MISS")
                 return None
             order_number = recovered_order.order_number
             print(
@@ -1152,7 +1161,7 @@ class Application:
             )
 
         recovered_url = discovery["url"] or detail_url
-        print(f"ORDER_DISCOVERY_RECOVERED order_number={order_number} url={recovered_url}")
+        print(f"ORDER_DISCOVERY_RECOVERED order_number={mask_order_number(order_number)}")
         return QRParseResult(
             success=True,
             order_number=order_number,
