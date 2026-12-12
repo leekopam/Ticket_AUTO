@@ -22,7 +22,7 @@
 사용:
     python scripts/qa/emulator_link_e2e.py --apk <app-release.apk>
         [--serials emulator-5554] [--serials emulator-5554,emulator-5556]
-        [--serials DEVICE_SERIAL]   # 실기기
+        [--serials <기기 시리얼>]   # 실기기
 """
 from __future__ import annotations
 

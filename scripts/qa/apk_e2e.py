@@ -6,7 +6,7 @@ UI 플로우 검증은 Maestro/Appium 플로우로 확장하고, 이 스크립�
 설치-기동-안정성 게이트를 담당한다.
 
 사용:
-    python scripts/qa/apk_e2e.py --apk <app-release.apk> [--serial DEVICE_SERIAL]
+    python scripts/qa/apk_e2e.py --apk <app-release.apk> [--serial <기기 시리얼>]
         [--monitor-seconds 15] [--adb <adb.exe 경로>]
 """
 from __future__ import annotations
@@ -24,7 +24,8 @@ from pathlib import Path
 
 DEFAULT_PACKAGE = "com.leekopam.ticket_auto_android"
 DEFAULT_ACTIVITY = ".MainActivity"
-DEFAULT_SERIAL = "DEVICE_SERIAL"
+# 기기 시리얼은 저장소에 적지 않는다. 비우면 adb에 연결된 기기 하나를 쓴다.
+DEFAULT_SERIAL = os.environ.get("TICKET_AUTO_APK_SERIAL", "")
 _DEFAULT_ADB = Path(
     os.environ.get("LOCALAPPDATA", "")
 ) / "Android" / "Sdk" / "platform-tools" / "adb.exe"

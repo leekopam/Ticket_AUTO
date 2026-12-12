@@ -58,6 +58,8 @@ def apk_gate_target() -> tuple[Path, str]:
         for line in out.splitlines()
         if line.strip().endswith("\tdevice")
     }
+    if not serial and len(online) == 1:
+        serial = next(iter(online))  # 시리얼을 지정하지 않으면 연결된 기기 하나를 쓴다
     if serial not in online:
         pytest.skip(f"기기 미연결: {serial} (연결된 기기: {sorted(online) or '없음'})")
     return apk, serial
