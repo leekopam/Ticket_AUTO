@@ -14,7 +14,7 @@
 - 소리는 나오지 않습니다.
 - 각 단계는 아래 "기능"에서 GIF로 나눠 자세히 설명합니다.
 
-<!-- TODO: GitHub에 올린 시연 영상(mp4)의 user-attachments 주소를 이 줄 대신 넣기 -->
+https://github.com/user-attachments/assets/ed4694c4-a2c9-463c-a4d3-8ad5f11f5161
 
 ## 현장 문제와 해결
 
