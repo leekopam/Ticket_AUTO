@@ -1,4 +1,4 @@
-// 로컬 API 호출: 토큰 부착, 오류를 화면에서 쓰는 형태로 변환. 계약: docs/contracts/local-api.md
+// 로컬 API 호출: 토큰 부착, 오류를 화면에서 쓰는 형태로 변환.
 const API_PREFIX = '/local/v1';
 const REQUEST_TIMEOUT_MS = 15000;
 

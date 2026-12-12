@@ -20,7 +20,10 @@ class RepositoryHygieneContractTest(unittest.TestCase):
             self.assertFalse(path.exists(), f"더 이상 사용하지 않는 파일입니다: {path}")
 
     def test_vscode_configuration_has_no_user_absolute_path(self) -> None:
+        # .vscode는 저장소에 올리지 않는 개인 설정이라, 있을 때만 검사한다.
         for path in (ROOT / ".vscode" / "launch.json", ROOT / ".vscode" / "settings.json"):
+            if not path.exists():
+                continue
             source = path.read_text(encoding="utf-8-sig")
             self.assertNotIn("C:\\\\Users\\\\", source)
             self.assertNotIn("AppData\\\\Local\\\\Programs\\\\Python", source)

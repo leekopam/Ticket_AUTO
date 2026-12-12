@@ -67,7 +67,7 @@ export function mount(root, { api, store }) {
 
   // ── 상품별 수량: 최상단 전체 폭(입장권 제외, 행사 전체 기준) ──
   // 한 줄 칸(이름 1줄 말줄임 · 남은 수량 · / 전체). 주문 총수량 순 고정이라 스캔 중에도 칸 자리가 그대로다.
-  // 기본 2줄, 넘칠 때만 '전체 N종 보기'로 펼친다(가로 스크롤 없음). 근거: docs/research/orders-layout-goods-summary.md, goods-tile-density.md
+  // 기본 2줄, 넘칠 때만 '전체 N종 보기'로 펼친다(가로 스크롤 없음).
   const remainingLines = el('dl', { className: 'order-goods-counts', id: 'goods-remaining-lines' });
   const remainingEmpty = el('p', { className: 'info', id: 'goods-remaining-empty', hidden: true }, '추가 구매 상품 없음');
   const expandButton = button('', () => setGoodsExpanded(!view.goodsExpanded), { id: 'goods-expand', className: 'btn secondary goods-expand', hidden: true, 'aria-expanded': 'false', 'aria-controls': 'goods-remaining-lines' });

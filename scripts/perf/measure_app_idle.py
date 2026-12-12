@@ -3,7 +3,7 @@
 실행 예:
   .venv/Scripts/python.exe scripts/perf/measure_app_idle.py flet
   .venv/Scripts/python.exe scripts/perf/measure_app_idle.py electron
-카메라·위치폼 런타임은 시작하지 않은 대기 상태를 잰다. 결과는 docs/perf/baseline.md에 옮겨 적는다.
+카메라·위치폼 런타임은 시작하지 않은 대기 상태를 잰다.
 """
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 'use strict';
-// Python 백엔드 실행·준비 대기·감시·종료. 계약: docs/contracts/local-api.md
+// Python 백엔드 실행·준비 대기·감시·종료.
 const { spawn, execFile } = require('node:child_process');
 const crypto = require('node:crypto');
 const path = require('node:path');

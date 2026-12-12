@@ -25,7 +25,7 @@ test('설치본이 내장 백엔드로 시작하고 닫으면 백엔드도 끝�
   const page = await app.firstWindow();
   const mainPid = await app.evaluate(() => process.pid);
   await expect(page.locator('[data-operation-state]')).toHaveText('중지됨', { timeout: 60000 });
-  console.log(`startup-ms=${Date.now() - startedAt}`); // 측정 기록용(docs/perf/baseline.md)
+  console.log(`startup-ms=${Date.now() - startedAt}`); // 시작 시간 측정 기록용
   expect(backendCount(mainPid)).toBe(1);
   expect(fs.existsSync(path.join(dataDir, '.runtime', 'app.log'))).toBe(true);
   expect(fs.existsSync(path.join(dataDir, '.runtime', 'desktop.log'))).toBe(true);

@@ -1,5 +1,5 @@
 'use strict';
-// Electron main: 창·단일 실행·앱 전용 프로토콜·백엔드 수명주기. 설계: docs/tasks/electron-architecture.md
+// Electron main: 창·단일 실행·앱 전용 프로토콜·백엔드 수명주기.
 const { app, BrowserWindow, ipcMain, net, protocol } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');

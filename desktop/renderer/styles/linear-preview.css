@@ -82,7 +82,7 @@
 @media(min-width:1000px) {
  .platform-desktop[data-template=linear][data-view=orders] .order-layout { grid-template-columns:minmax(340px,400px) minmax(0,1fr); align-items:start; }
 }
-/* 상품 칸: 얇은 한 줄(A안 채택, C안 표형과 비교 후 결정) — 이름(1줄 말줄임) 왼쪽, 남은 수량 오른쪽(같은 폭 숫자). 근거: docs/research/goods-tile-density.md
+/* 상품 칸: 얇은 한 줄(A안 채택, C안 표형과 비교 후 결정) — 이름(1줄 말줄임) 왼쪽, 남은 수량 오른쪽(같은 폭 숫자).
    줄바꿈 격자, 접힌 상태 2줄 높이 상한, 펼치면 전체 이름 줄바꿈 + 창 높이 40% 상한 세로 스크롤(가로 스크롤 없음) */
 .platform-desktop[data-template=linear][data-view=orders] .order-goods-summary { --goods-tile-h:2.5em; }
 .platform-desktop[data-template=linear][data-view=orders] .order-goods-heading { align-items:center; }

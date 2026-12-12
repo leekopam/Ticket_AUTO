@@ -4,7 +4,6 @@
 - 실제 카메라 대신 1280×720 합성 프레임을 쓴다(촬영 지연은 두 방식에 공통이라 제외).
 - 실제 로컬 API(backend.local_api)의 카메라 WebSocket과 인증 절차를 그대로 쓴다.
   측정 페이지의 출처만 앱 전용 출처 대신 임시 HTTP 서버 출처로 허용한다.
-결과는 docs/perf/baseline.md에 옮겨 적는다.
 """
 from __future__ import annotations
 
